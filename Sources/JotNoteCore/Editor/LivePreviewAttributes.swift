@@ -8,12 +8,35 @@ public extension NSAttributedString.Key {
     static let jotBullet = NSAttributedString.Key("jotnote.bullet")
     static let jotBlockquoteDepth = NSAttributedString.Key("jotnote.blockquoteDepth")
     static let jotHorizontalRule = NSAttributedString.Key("jotnote.horizontalRule")
+    static let jotCodeBlock = NSAttributedString.Key("jotnote.codeBlock")
     static let jotCodeBackground = NSAttributedString.Key("jotnote.codeBackground")
     static let jotImage = NSAttributedString.Key("jotnote.image")
     static let jotMathExpression = NSAttributedString.Key("jotnote.mathExpression")
     static let jotTable = NSAttributedString.Key("jotnote.table")
     static let jotFootnoteReference = NSAttributedString.Key("jotnote.footnoteReference")
     static let jotFootnoteDefinition = NSAttributedString.Key("jotnote.footnoteDefinition")
+}
+
+/// Metadata attached to every paragraph of a fenced code block so the layout manager can draw one box per block.
+public struct JotCodeBlockMetadata: Hashable, Sendable {
+    /// Paragraph span of the whole block, including fence lines and their newlines.
+    public let fullRange: NSRange
+    public let openFenceRange: NSRange
+    public let language: String?
+    public let isActive: Bool
+
+    public init(fullRange: NSRange, openFenceRange: NSRange, language: String?, isActive: Bool) {
+        self.fullRange = fullRange
+        self.openFenceRange = openFenceRange
+        self.language = language
+        self.isActive = isActive
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(fullRange.location)
+        hasher.combine(fullRange.length)
+        hasher.combine(isActive)
+    }
 }
 
 /// Metadata attached to a task-list checkbox range for hit-testing and custom rendering.

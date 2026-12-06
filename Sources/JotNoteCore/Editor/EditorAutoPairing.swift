@@ -223,7 +223,8 @@ public enum EditorAutoPairing {
 
         let textAbove = nsText.substring(to: lineStart)
         let parsed = MarkdownNoteParser.parse(textAbove)
-        return parsed.fencedCodeBlocks.last?.closeFenceRange == nil
+        guard let lastBlock = parsed.fencedCodeBlocks.last else { return false }
+        return lastBlock.closeFenceRange == nil
     }
 
     private static func characterAtUTF16Offset(_ offset: Int, in nsText: NSString) -> Character? {

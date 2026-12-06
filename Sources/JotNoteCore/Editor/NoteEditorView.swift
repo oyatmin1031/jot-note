@@ -659,6 +659,14 @@ open class NoteEditorView: NSTextView {
             ]
         }
 
+        // AppKit's default marked-text style is system `textColor` on a yellow box, which renders
+        // in-progress Hangul composition nearly invisible (white-on-yellow under dark appearances).
+        markedTextAttributes = [
+            .foregroundColor: palette.text,
+            .underlineStyle: NSUnderlineStyle.single.rawValue,
+            .underlineColor: palette.accent
+        ]
+
         var attributes = typingAttributes
         attributes[.font] = font ?? NSFont.systemFont(ofSize: livePreviewController.baseFontSize)
         attributes[.foregroundColor] = palette.text
@@ -687,6 +695,11 @@ open class NoteEditorView: NSTextView {
         drawsBackground = false
         textColor = .textColor
         insertionPointColor = .textColor
+        markedTextAttributes = [
+            .foregroundColor: NSColor.textColor,
+            .underlineStyle: NSUnderlineStyle.single.rawValue,
+            .underlineColor: NSColor.controlAccentColor
+        ]
         textContainerInset = NSSize(width: 16, height: 14)
         registerForDraggedTypes([
             .fileURL,

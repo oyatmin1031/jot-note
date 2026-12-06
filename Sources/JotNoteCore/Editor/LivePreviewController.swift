@@ -19,12 +19,16 @@ public final class LivePreviewStyler {
         activeRange: NSRange,
         baseFontSize: CGFloat,
         theme: AppTheme = .system,
-        extensions: [LivePreviewExtension] = []
+        extensions: [LivePreviewExtension] = [],
+        selectionRange: NSRange? = nil
     ) {
         let fullRange = NSRange(location: 0, length: textStorage.length)
         guard fullRange.length > 0 else { return }
 
         let palette = theme.palette
+        // Inline spans and links reveal their syntax only when the caret/selection touches the span itself
+        // (Obsidian-style); block markers (headings, lists, quotes) still reveal per active line.
+        let caretRange = selectionRange ?? activeRange
         let baseFont = NSFont.systemFont(ofSize: baseFontSize)
         let defaultParagraphStyle = NSParagraphStyle.default
 
@@ -54,12 +58,12 @@ public final class LivePreviewStyler {
             applyListItem(item, to: textStorage, palette: palette)
         }
 
-        for span in note.inlineSpans where !Self.isRangeActive(span.fullRange, activeRange: activeRange) {
+        for span in note.inlineSpans where !Self.isRangeActive(span.fullRange, activeRange: caretRange) {
             applyInlineSpan(span, to: textStorage, palette: palette)
         }
 
         for link in note.links {
-            let active = Self.isRangeActive(link.fullRange, activeRange: activeRange)
+            let active = Self.isRangeActive(link.fullRange, activeRange: caretRange)
             applyLink(link, isActive: active, to: textStorage, palette: palette)
         }
 
@@ -101,7 +105,7 @@ public final class LivePreviewStyler {
 
         let spec = Self.headingScales[heading.level] ?? (1.0, .semibold)
         let headingFont = NSFont.systemFont(ofSize: (baseFontSize * spec.scale).rounded(), weight: spec.weight)
-        let contentColor: NSColor = heading.level == 6 ? palette.secondaryText : palette.heading
+        let contentColor = palette.headingColor(level: heading.level)
 
         if heading.contentRange.length > 0 {
             textStorage.addAttributes(
@@ -114,6 +118,15 @@ public final class LivePreviewStyler {
         }
     }
 
+    /// Horizontal inset of code text inside the drawn code-block box.
+    public static let codeBlockHorizontalPadding: CGFloat = 10
+    /// Height of a collapsed (inactive, hidden) fence line, acting as the box's top/bottom padding.
+    public static let collapsedFenceLineHeight: CGFloat = 6
+
+    public static func codeBlockLabelFont(baseFontSize: CGFloat) -> NSFont {
+        NSFont.monospacedSystemFont(ofSize: max(9, (baseFontSize * 0.72).rounded()), weight: .medium)
+    }
+
     private func applyFencedCodeBlock(
         _ block: ParsedMarkdownNote.FencedCodeBlock,
         isActive: Bool,
@@ -123,43 +136,59 @@ public final class LivePreviewStyler {
     ) {
         let monoSize = max(10, (baseFontSize * 0.93).rounded())
         let monoFont = NSFont.monospacedSystemFont(ofSize: monoSize, weight: .regular)
+        let nsText = textStorage.string as NSString
+        let paragraphSpan = nsText.lineRange(for: block.fullRange)
+        let language = block.language.flatMap { $0.isEmpty ? nil : $0 }
 
+        let pad = Self.codeBlockHorizontalPadding
+        let boxStyle = NSMutableParagraphStyle()
+        boxStyle.firstLineHeadIndent = pad
+        boxStyle.headIndent = pad
+        boxStyle.tailIndent = -pad
+
+        textStorage.addAttributes(
+            [
+                .paragraphStyle: boxStyle,
+                .jotCodeBlock: JotCodeBlockMetadata(
+                    fullRange: paragraphSpan,
+                    openFenceRange: block.openFenceRange,
+                    language: language,
+                    isActive: isActive
+                )
+            ],
+            range: paragraphSpan
+        )
+
+        let fenceLines = [block.openFenceRange] + (block.closeFenceRange.map { [$0] } ?? [])
         if isActive {
-            textStorage.addAttributes(
-                [
-                    .font: monoFont,
-                    .foregroundColor: palette.text,
-                    .backgroundColor: palette.codeBlockBackground,
-                    .jotCodeBackground: true
-                ],
-                range: block.openFenceRange
-            )
-            if let closeFence = block.closeFenceRange {
+            for fence in fenceLines where fence.length > 0 {
                 textStorage.addAttributes(
-                    [
-                        .font: monoFont,
-                        .foregroundColor: palette.text,
-                        .backgroundColor: palette.codeBlockBackground,
-                        .jotCodeBackground: true
-                    ],
-                    range: closeFence
+                    [.font: monoFont, .foregroundColor: palette.codeFence],
+                    range: fence
                 )
             }
         } else {
-            Self.hideSyntax(in: block.openFenceRange, of: textStorage)
-            if let closeFence = block.closeFenceRange {
-                Self.hideSyntax(in: closeFence, of: textStorage)
+            for (index, fence) in fenceLines.enumerated() {
+                Self.hideSyntax(in: fence, of: textStorage)
+                let collapsed = NSMutableParagraphStyle()
+                collapsed.setParagraphStyle(boxStyle)
+                let height: CGFloat
+                if index == 0, language != nil {
+                    let labelFont = Self.codeBlockLabelFont(baseFontSize: baseFontSize)
+                    height = (labelFont.ascender - labelFont.descender + 8).rounded()
+                } else {
+                    height = Self.collapsedFenceLineHeight
+                }
+                collapsed.minimumLineHeight = height
+                collapsed.maximumLineHeight = height
+                let fenceParagraph = nsText.lineRange(for: NSRange(location: fence.location, length: 0))
+                textStorage.addAttribute(.paragraphStyle, value: collapsed, range: fenceParagraph)
             }
         }
 
         for contentLine in block.contentLineRanges where contentLine.length > 0 {
             textStorage.addAttributes(
-                [
-                    .font: monoFont,
-                    .foregroundColor: palette.text,
-                    .backgroundColor: palette.codeBlockBackground,
-                    .jotCodeBackground: true
-                ],
+                [.font: monoFont, .foregroundColor: palette.text],
                 range: contentLine
             )
         }
@@ -223,7 +252,11 @@ public final class LivePreviewStyler {
         let baseIndent = CGFloat(item.indentColumns) * 8 + 4
         let style = NSMutableParagraphStyle()
         style.firstLineHeadIndent = baseIndent
-        style.headIndent = baseIndent + 18
+        switch item.kind {
+        case .unordered: style.headIndent = baseIndent + Self.bulletContentOffset
+        case .checkbox: style.headIndent = baseIndent + Self.checkboxContentOffset
+        case .ordered: style.headIndent = baseIndent + 18
+        }
 
         textStorage.addAttribute(.paragraphStyle, value: style, range: item.lineRange)
 
@@ -231,10 +264,12 @@ public final class LivePreviewStyler {
         case .unordered:
             Self.hideSyntax(in: item.glyphRange, of: textStorage)
             textStorage.addAttribute(.jotBullet, value: true, range: item.glyphRange)
+            reserveMarkerSpace(after: item, contentOffset: Self.bulletContentOffset, in: textStorage)
         case .ordered:
             textStorage.addAttribute(.foregroundColor, value: palette.secondaryText, range: item.markerRange)
         case let .checkbox(checked, boxRange):
             Self.hideSyntax(in: item.glyphRange, of: textStorage)
+            reserveMarkerSpace(after: item, contentOffset: Self.checkboxContentOffset, in: textStorage)
             let metadata = JotCheckboxMetadata(isChecked: checked, boxRange: boxRange, lineRange: item.lineRange)
             textStorage.addAttribute(.jotCheckbox, value: metadata, range: item.markerRange)
             if checked, item.contentRange.length > 0 {
@@ -247,6 +282,25 @@ public final class LivePreviewStyler {
                 )
             }
         }
+    }
+
+    /// Distance from a list item's indent to its content for bullets / checkboxes drawn by `LivePreviewLayoutManager`.
+    public static let bulletContentOffset: CGFloat = 18
+    public static let checkboxContentOffset: CGFloat = 20
+
+    /// The hidden marker collapses to ~0 width, so kern its last glyph to push content clear of the drawn bullet/checkbox.
+    private func reserveMarkerSpace(after item: ParsedMarkdownNote.ListItem, contentOffset: CGFloat, in textStorage: NSTextStorage) {
+        guard item.glyphRange.length > 0 else { return }
+        let lastMarkerChar = NSRange(location: NSMaxRange(item.glyphRange) - 1, length: 1)
+        var separatorWidth: CGFloat = 0
+        let separatorStart = NSMaxRange(item.glyphRange)
+        if separatorStart < NSMaxRange(item.markerRange), separatorStart < textStorage.length {
+            let font = (textStorage.attribute(.font, at: separatorStart, effectiveRange: nil) as? NSFont)
+                ?? NSFont.systemFont(ofSize: PreferencesDefaults.editorFontSize)
+            let separator = (textStorage.string as NSString).substring(with: NSRange(location: separatorStart, length: 1))
+            separatorWidth = (separator as NSString).size(withAttributes: [.font: font]).width
+        }
+        textStorage.addAttribute(.kern, value: max(0, contentOffset - separatorWidth), range: lastMarkerChar)
     }
 
     private func applyLink(
@@ -286,12 +340,22 @@ public final class LivePreviewStyler {
         switch span.kind {
         case .bold:
             addFontTrait(.boldFontMask, in: span.contentRange, of: textStorage)
+            applyEmphasisColor(palette.bold, in: span.contentRange, of: textStorage, palette: palette)
         case .italic:
             addFontTrait(.italicFontMask, in: span.contentRange, of: textStorage)
+            applyEmphasisColor(palette.italic, in: span.contentRange, of: textStorage, palette: palette)
         case .strikethrough:
             textStorage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: span.contentRange)
         case .inlineCode:
             applyInlineCodeStyle(in: span.contentRange, of: textStorage, palette: palette)
+        }
+    }
+
+    /// Tints emphasis only where text still has the body color, so headings, links and quotes keep their own color.
+    private func applyEmphasisColor(_ color: NSColor, in range: NSRange, of textStorage: NSTextStorage, palette: ThemePalette) {
+        textStorage.enumerateAttribute(.foregroundColor, in: range, options: []) { value, subrange, _ in
+            guard let current = value as? NSColor, current == palette.text else { return }
+            textStorage.addAttribute(.foregroundColor, value: color, range: subrange)
         }
     }
 
@@ -389,7 +453,8 @@ public final class LivePreviewController {
             activeRange: active,
             baseFontSize: baseFontSize,
             theme: theme,
-            extensions: extensions
+            extensions: extensions,
+            selectionRange: textView.selectedRange()
         )
     }
 

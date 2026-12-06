@@ -70,7 +70,13 @@ public struct ThemePalette: @unchecked Sendable {
     public let selectionBackground: NSColor
 
     public let heading: NSColor
+    /// Per-level heading colors (index 0 = H1 ... index 5 = H6).
+    public let headingLevels: [NSColor]
+    public let bold: NSColor
+    public let italic: NSColor
     public let link: NSColor
+    /// Dimmed color for fenced-code ``` lines and the code-block language label.
+    public let codeFence: NSColor
     public let blockquoteBar: NSColor
     public let inlineCodeBackground: NSColor
     public let inlineCodeText: NSColor
@@ -82,6 +88,13 @@ public struct ThemePalette: @unchecked Sendable {
     public let tableBorder: NSColor
 
     public let syntax: SyntaxPalette
+
+    /// Color for a heading of `level` (1–6), clamped into range.
+    public func headingColor(level: Int) -> NSColor {
+        guard !headingLevels.isEmpty else { return heading }
+        let index = min(max(level, 1), headingLevels.count) - 1
+        return headingLevels[index]
+    }
 
     public static let system = ThemePalette(
         usesVibrancyBackground: true,
@@ -97,7 +110,11 @@ public struct ThemePalette: @unchecked Sendable {
         insertionPoint: .textColor,
         selectionBackground: .selectedTextBackgroundColor,
         heading: .textColor,
+        headingLevels: [.textColor, .textColor, .textColor, .textColor, .textColor, .secondaryLabelColor],
+        bold: .textColor,
+        italic: .textColor,
         link: .linkColor,
+        codeFence: .tertiaryLabelColor,
         blockquoteBar: .tertiaryLabelColor,
         inlineCodeBackground: NSColor.labelColor.withAlphaComponent(0.08),
         inlineCodeText: .textColor,
@@ -133,7 +150,18 @@ public struct ThemePalette: @unchecked Sendable {
         insertionPoint: NSColor(hex: 0xF5E0DC),
         selectionBackground: NSColor(hex: 0x45475A),
         heading: NSColor(hex: 0xB4BEFE),
+        headingLevels: [
+            NSColor(hex: 0xF38BA8), // red
+            NSColor(hex: 0xFAB387), // peach
+            NSColor(hex: 0xF9E2AF), // yellow
+            NSColor(hex: 0xA6E3A1), // green
+            NSColor(hex: 0x74C7EC), // sapphire
+            NSColor(hex: 0xB4BEFE)  // lavender
+        ],
+        bold: NSColor(hex: 0xEBA0AC), // maroon
+        italic: NSColor(hex: 0x94E2D5), // teal
         link: NSColor(hex: 0x89B4FA),
+        codeFence: NSColor(hex: 0x6C7086),
         blockquoteBar: NSColor(hex: 0x585B70),
         inlineCodeBackground: NSColor(hex: 0x313244),
         inlineCodeText: NSColor(hex: 0xF5C2E7),
@@ -169,7 +197,18 @@ public struct ThemePalette: @unchecked Sendable {
         insertionPoint: NSColor(hex: 0x100F0F),
         selectionBackground: NSColor(hex: 0xDAD8CE),
         heading: NSColor(hex: 0x100F0F),
+        headingLevels: [
+            NSColor(hex: 0xAF3029), // red
+            NSColor(hex: 0xBC5215), // orange
+            NSColor(hex: 0xAD8301), // yellow
+            NSColor(hex: 0x66800B), // green
+            NSColor(hex: 0x205EA6), // blue
+            NSColor(hex: 0x6F6E69)  // base-600
+        ],
+        bold: NSColor(hex: 0xA02F6F), // magenta
+        italic: NSColor(hex: 0x5E409D), // purple
         link: NSColor(hex: 0x24837B),
+        codeFence: NSColor(hex: 0xB7B5AC),
         blockquoteBar: NSColor(hex: 0xCECDC3),
         inlineCodeBackground: NSColor(hex: 0xF2F0E5),
         inlineCodeText: NSColor(hex: 0xAF3029),

@@ -131,10 +131,14 @@ struct LivePreviewTests {
         #expect((storage.attribute(.font, at: openFence.location, effectiveRange: nil) as? NSFont)?.pointSize ?? 99 < 0.1)
         #expect((storage.attribute(.font, at: closeFence.location, effectiveRange: nil) as? NSFont)?.pointSize ?? 99 < 0.1)
 
-        // Code content is monospace with background tint, and **not bold** is NOT bold
+        // Code content is monospace inside one block-level box, and **not bold** is NOT bold
         let codeFont = try #require(storage.attribute(.font, at: codeLine.location, effectiveRange: nil) as? NSFont)
         #expect(codeFont.isFixedPitch)
-        #expect(storage.attribute(.backgroundColor, at: codeLine.location, effectiveRange: nil) != nil)
+        let blockMeta = try #require(storage.attribute(.jotCodeBlock, at: codeLine.location, effectiveRange: nil) as? JotCodeBlockMetadata)
+        #expect(blockMeta.isActive == false)
+        #expect(blockMeta.language == "swift")
+        #expect(NSLocationInRange(openFence.location, blockMeta.fullRange))
+        #expect(NSLocationInRange(closeFence.location, blockMeta.fullRange))
         let innerFont = try #require(storage.attribute(.font, at: notBold.location, effectiveRange: nil) as? NSFont)
         #expect(!NSFontManager.shared.traits(of: innerFont).contains(.boldFontMask))
 
@@ -144,7 +148,9 @@ struct LivePreviewTests {
         let activeCloseFont = try #require(storage.attribute(.font, at: closeFence.location, effectiveRange: nil) as? NSFont)
         #expect(activeOpenFont.pointSize >= 13)
         #expect(activeCloseFont.pointSize >= 13)
-        #expect(storage.attribute(.foregroundColor, at: openFence.location, effectiveRange: nil) as? NSColor == NSColor.textColor)
+        // Active fences are shown dimmed inside the box
+        #expect(storage.attribute(.foregroundColor, at: openFence.location, effectiveRange: nil) as? NSColor == AppTheme.system.palette.codeFence)
+        #expect((storage.attribute(.jotCodeBlock, at: openFence.location, effectiveRange: nil) as? JotCodeBlockMetadata)?.isActive == true)
         #expect(editor.string == markdown)
     }
 
@@ -243,8 +249,12 @@ struct LivePreviewTests {
         #expect(handledInactive)
         #expect(openedURLs == [URL(string: "https://example.com/foo_bar_(v1)")!])
 
-        // Move cursor onto line 1 -> line 1 is active: raw markdown visible, NO `.link`, single click does NOT open
+        // Caret on line 1 but outside the link -> link stays rendered (span-level reveal)
         editor.setSelectedRange(NSRange(location: 0, length: 0))
+        #expect((storage.attribute(.font, at: openBracket.location, effectiveRange: nil) as? NSFont)?.pointSize ?? 99 < 0.1)
+
+        // Caret inside the link -> raw markdown visible, NO `.link`, single click does NOT open
+        editor.setSelectedRange(NSRange(location: labelRange.location + 1, length: 0))
         #expect((storage.attribute(.font, at: openBracket.location, effectiveRange: nil) as? NSFont)?.pointSize == 15)
         #expect(storage.attribute(.link, at: labelRange.location, effectiveRange: nil) == nil)
 

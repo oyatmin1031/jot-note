@@ -156,6 +156,13 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
     }
 
     public override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        // Code-block boxes go underneath selection highlights, which `super` paints.
+        if let storage = textStorage, storage.length > 0 {
+            let charRange = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+            if charRange.length > 0 {
+                drawCodeBlockBoxes(in: storage, charRange: charRange, origin: origin)
+            }
+        }
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
         guard let storage = textStorage, storage.length > 0 else { return }
 
@@ -177,6 +184,72 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
         drawCheckboxes(in: storage, charRange: charRange, origin: origin)
         drawImages(in: storage, charRange: charRange, origin: origin)
         drawMathExpressions(in: storage, charRange: charRange, origin: origin)
+    }
+
+    /// Returns the drawn box for a code block in text-container coordinates (full container width, one box per block).
+    public func codeBlockContainerRect(for metadata: JotCodeBlockMetadata) -> NSRect? {
+        guard let storage = textStorage else { return nil }
+        let clamped = NSIntersectionRange(metadata.fullRange, NSRange(location: 0, length: storage.length))
+        guard clamped.length > 0 else { return nil }
+        let glyphs = glyphRange(forCharacterRange: clamped, actualCharacterRange: nil)
+        guard glyphs.length > 0 else { return nil }
+
+        var union = NSRect.null
+        var containerWidth: CGFloat = 0
+        var padding: CGFloat = 0
+        enumerateLineFragments(forGlyphRange: glyphs) { lineRect, _, container, _, _ in
+            union = union.union(lineRect)
+            containerWidth = container.size.width
+            padding = container.lineFragmentPadding
+        }
+        guard !union.isNull else { return nil }
+        return NSRect(
+            x: padding,
+            y: union.minY,
+            width: max(20, containerWidth - padding * 2),
+            height: union.height
+        )
+    }
+
+    private func drawCodeBlockBoxes(in storage: NSTextStorage, charRange: NSRange, origin: NSPoint) {
+        var drawn = Set<Int>()
+        let palette = theme.palette
+        storage.enumerateAttribute(.jotCodeBlock, in: charRange, options: []) { value, _, _ in
+            guard let metadata = value as? JotCodeBlockMetadata,
+                  drawn.insert(metadata.fullRange.location).inserted,
+                  let box = codeBlockContainerRect(for: metadata) else {
+                return
+            }
+            let drawRect = box.offsetBy(dx: origin.x, dy: origin.y)
+            let path = NSBezierPath(roundedRect: drawRect, xRadius: 6, yRadius: 6)
+            palette.codeBlockBackground.setFill()
+            path.fill()
+            palette.separator.withAlphaComponent(0.6).setStroke()
+            path.lineWidth = 0.5
+            path.stroke()
+
+            guard !metadata.isActive,
+                  let language = metadata.language,
+                  metadata.openFenceRange.location < storage.length else {
+                return
+            }
+            let baseSize = (storage.attribute(.font, at: min(NSMaxRange(metadata.openFenceRange), storage.length - 1), effectiveRange: nil) as? NSFont)?.pointSize
+                ?? PreferencesDefaults.editorFontSize
+            let fenceGlyph = glyphIndexForCharacter(at: metadata.openFenceRange.location)
+            guard fenceGlyph < numberOfGlyphs else { return }
+            let fenceLine = lineFragmentRect(forGlyphAt: fenceGlyph, effectiveRange: nil)
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: LivePreviewStyler.codeBlockLabelFont(baseFontSize: baseSize),
+                .foregroundColor: palette.codeFence
+            ]
+            let label = language as NSString
+            let size = label.size(withAttributes: attributes)
+            let point = NSPoint(
+                x: drawRect.maxX - LivePreviewStyler.codeBlockHorizontalPadding - size.width,
+                y: origin.y + fenceLine.minY + (fenceLine.height - size.height) / 2 + 1
+            )
+            label.draw(at: point, withAttributes: attributes)
+        }
     }
 
     private func drawBlockquoteBars(in storage: NSTextStorage, charRange: NSRange, origin: NSPoint) {

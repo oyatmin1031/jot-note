@@ -56,7 +56,7 @@ struct ThemeTests {
 
         let storage = try #require(controller.editorView.textStorage)
         let headingColor = storage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor
-        #expect(headingColor == AppTheme.catppuccinMocha.palette.heading)
+        #expect(headingColor == AppTheme.catppuccinMocha.palette.headingColor(level: 1))
 
         controller.applyTheme(.flexokiLight)
 
@@ -65,7 +65,7 @@ struct ThemeTests {
         #expect(controller.editorView.insertionPointColor == AppTheme.flexokiLight.palette.insertionPoint)
 
         let updatedHeadingColor = storage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor
-        #expect(updatedHeadingColor == AppTheme.flexokiLight.palette.heading)
+        #expect(updatedHeadingColor == AppTheme.flexokiLight.palette.headingColor(level: 1))
 
         let inlineCodeLoc = (controller.editorView.string as NSString).range(of: "code").location
         let inlineCodeColor = storage.attribute(.foregroundColor, at: inlineCodeLoc, effectiveRange: nil) as? NSColor
