@@ -50,20 +50,25 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
     public var onNewNoteRequested: (() -> Void)?
     public var onPanelWillHide: (() -> Void)?
 
+    public private(set) var activeNoteController: ActiveNoteController?
+
     private let preferences: PreferencesStore
     private let workspaceFocus: WorkspaceFocusAdapter
     private let screenProvider: ScreenProvider
     private var previousApplicationPID: pid_t?
+    private var isApplyingProgrammaticTextUpdate = false
 
     public init(
         preferences: PreferencesStore,
         workspaceFocus: WorkspaceFocusAdapter? = nil,
-        screenProvider: ScreenProvider? = nil
+        screenProvider: ScreenProvider? = nil,
+        activeNoteController: ActiveNoteController? = nil
     ) {
         self.preferences = preferences
         self.workspaceFocus = workspaceFocus ?? SystemWorkspaceFocusAdapter()
         let resolvedScreenProvider = screenProvider ?? Self.defaultScreenProvider
         self.screenProvider = resolvedScreenProvider
+        self.activeNoteController = activeNoteController
         self.isPinned = preferences.isPinned
 
         let screens = resolvedScreenProvider()
@@ -83,6 +88,22 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         panel.delegate = self
         headerView.setPinned(isPinned)
         wireCallbacks()
+        if let activeNoteController {
+            bind(activeNoteController: activeNoteController)
+        }
+    }
+
+    /// Binds an `ActiveNoteController` to sync editor text, header title/status, autosave, and New Note actions.
+    public func bind(activeNoteController: ActiveNoteController) {
+        self.activeNoteController = activeNoteController
+        activeNoteController.onStateDidChange = { [weak self] state in
+            self?.applyActiveNoteState(state)
+        }
+        activeNoteController.onTextReloaded = { [weak self] reloadedText in
+            self?.applyProgrammaticEditorText(reloadedText)
+        }
+        applyProgrammaticEditorText(activeNoteController.text)
+        applyActiveNoteState(activeNoteController.currentState)
     }
 
     public func toggle() {
@@ -115,6 +136,7 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
 
     public func hide(restorePreviousApp: Bool = true) {
         guard isVisible else { return }
+        activeNoteController?.handlePanelWillHide()
         onPanelWillHide?()
         preferences.capturePanelFrame = panel.frame
         panel.orderOut(nil)
@@ -150,18 +172,42 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         editorView.onEscapeWithoutMarkedText = { [weak self] in
             self?.hide(restorePreviousApp: true)
         }
+        editorView.onTextChanged = { [weak self] text in
+            guard let self, !self.isApplyingProgrammaticTextUpdate else { return }
+            self.activeNoteController?.editorTextDidChange(text)
+        }
         headerView.onTogglePin = { [weak self] in
             self?.togglePinned()
         }
         headerView.onNewNote = { [weak self] in
-            self?.onNewNoteRequested?()
+            self?.handleNewNoteRequested()
         }
         panel.onTogglePinShortcut = { [weak self] in
             self?.togglePinned()
         }
         panel.onNewNoteShortcut = { [weak self] in
-            self?.onNewNoteRequested?()
+            self?.handleNewNoteRequested()
         }
+    }
+
+    private func handleNewNoteRequested() {
+        activeNoteController?.startNewNote()
+        onNewNoteRequested?()
+    }
+
+    private func applyActiveNoteState(_ state: ActiveNoteState) {
+        headerView.setNoteTitle(state.displayTitle)
+        headerView.setSaveStatus(state.saveStatus.displayText)
+    }
+
+    private func applyProgrammaticEditorText(_ text: String) {
+        guard editorView.string != text else { return }
+        isApplyingProgrammaticTextUpdate = true
+        editorView.string = text
+        isApplyingProgrammaticTextUpdate = false
+        let endLocation = (text as NSString).length
+        editorView.setSelectedRange(NSRange(location: endLocation, length: 0))
+        editorView.requestLivePreviewPassIfAllowed()
     }
 
     private static func defaultScreenProvider() -> (active: CGRect, visible: [CGRect]) {
