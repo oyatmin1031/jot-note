@@ -45,7 +45,7 @@ public final class ActiveNoteController {
     public private(set) var saveStatus: ActiveNoteSaveStatus = .idle
 
     private let preferences: PreferencesStore
-    private let folderManager: NoteFolderManager
+    public let folderManager: NoteFolderManager
     private let autosaveScheduler: DebounceScheduler
     private let autosaveDelay: TimeInterval
     private let now: () -> Date

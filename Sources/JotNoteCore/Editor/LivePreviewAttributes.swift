@@ -9,6 +9,7 @@ public extension NSAttributedString.Key {
     static let jotBlockquoteDepth = NSAttributedString.Key("jotnote.blockquoteDepth")
     static let jotHorizontalRule = NSAttributedString.Key("jotnote.horizontalRule")
     static let jotCodeBackground = NSAttributedString.Key("jotnote.codeBackground")
+    static let jotImage = NSAttributedString.Key("jotnote.image")
     static let jotMathExpression = NSAttributedString.Key("jotnote.mathExpression")
     static let jotTable = NSAttributedString.Key("jotnote.table")
     static let jotFootnoteReference = NSAttributedString.Key("jotnote.footnoteReference")
@@ -35,6 +36,52 @@ public struct JotCheckboxMetadata: Hashable, Sendable {
         hasher.combine(boxRange.length)
         hasher.combine(lineRange.location)
         hasher.combine(lineRange.length)
+    }
+}
+
+/// Metadata attached to an inactive image span for inline rendering and click-to-reveal editing.
+public struct JotImageMetadata: Hashable {
+    public let fullRange: NSRange
+    public let lineRange: NSRange
+    public let altText: String
+    public let sourceString: String
+    public let image: NSImage?
+    public let displaySize: NSSize
+
+    public init(
+        fullRange: NSRange,
+        lineRange: NSRange,
+        altText: String,
+        sourceString: String,
+        image: NSImage?,
+        displaySize: NSSize
+    ) {
+        self.fullRange = fullRange
+        self.lineRange = lineRange
+        self.altText = altText
+        self.sourceString = sourceString
+        self.image = image
+        self.displaySize = displaySize
+    }
+
+    public static func == (lhs: JotImageMetadata, rhs: JotImageMetadata) -> Bool {
+        lhs.fullRange == rhs.fullRange
+            && lhs.lineRange == rhs.lineRange
+            && lhs.altText == rhs.altText
+            && lhs.sourceString == rhs.sourceString
+            && lhs.displaySize == rhs.displaySize
+            && lhs.image === rhs.image
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(fullRange.location)
+        hasher.combine(fullRange.length)
+        hasher.combine(lineRange.location)
+        hasher.combine(lineRange.length)
+        hasher.combine(altText)
+        hasher.combine(sourceString)
+        hasher.combine(displaySize.width)
+        hasher.combine(displaySize.height)
     }
 }
 

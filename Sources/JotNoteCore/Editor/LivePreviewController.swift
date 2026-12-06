@@ -350,6 +350,12 @@ public final class LivePreviewController {
             return toggleCheckbox(boxRange: checkbox.boxRange, in: textView, preserveSelection: true)
         }
 
+        if let imageMeta = textStorage.attribute(.jotImage, at: characterIndex, effectiveRange: nil) as? JotImageMetadata {
+            let targetLocation = min(NSMaxRange(imageMeta.fullRange), textStorage.length)
+            textView.setSelectedRange(NSRange(location: targetLocation, length: 0))
+            return true
+        }
+
         if let tableMeta = textStorage.attribute(.jotTable, at: characterIndex, effectiveRange: nil) as? JotTableMetadata {
             guard !textView.hasMarkedText() else { return false }
             let targetLoc = tableMeta.table.headerCells.first?.trimmedRange.location ?? tableMeta.table.fullRange.location

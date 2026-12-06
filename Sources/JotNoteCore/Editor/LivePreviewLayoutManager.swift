@@ -143,6 +143,7 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
 
         drawBullets(in: storage, charRange: charRange, origin: origin)
         drawCheckboxes(in: storage, charRange: charRange, origin: origin)
+        drawImages(in: storage, charRange: charRange, origin: origin)
         drawMathExpressions(in: storage, charRange: charRange, origin: origin)
     }
 
@@ -232,6 +233,38 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
                 boxPath.lineWidth = 1.25
                 boxPath.stroke()
             }
+        }
+    }
+
+    private func drawImages(in storage: NSTextStorage, charRange: NSRange, origin: NSPoint) {
+        storage.enumerateAttribute(.jotImage, in: charRange, options: []) { value, subrange, _ in
+            guard let metadata = value as? JotImageMetadata,
+                  let image = metadata.image else {
+                return
+            }
+            let glyphRange = self.glyphRange(forCharacterRange: subrange, actualCharacterRange: nil)
+            guard glyphRange.length > 0 else { return }
+
+            let container = self.textContainer(forGlyphAt: glyphRange.location, effectiveRange: nil)
+            let lineRect = self.lineFragmentRect(forGlyphAt: glyphRange.location, effectiveRange: nil)
+            let padding = container?.lineFragmentPadding ?? 0
+            let para = storage.attribute(.paragraphStyle, at: subrange.location, effectiveRange: nil) as? NSParagraphStyle
+            let indent = para?.firstLineHeadIndent ?? 0
+
+            let drawRect = NSRect(
+                x: (origin.x + padding + indent).rounded(),
+                y: (origin.y + lineRect.minY + 4).rounded(),
+                width: metadata.displaySize.width,
+                height: metadata.displaySize.height
+            )
+            image.draw(
+                in: drawRect,
+                from: .zero,
+                operation: .sourceOver,
+                fraction: 1.0,
+                respectFlipped: true,
+                hints: nil
+            )
         }
     }
 

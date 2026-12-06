@@ -90,12 +90,15 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         wireCallbacks()
         if let activeNoteController {
             bind(activeNoteController: activeNoteController)
+        } else {
+            configureEditorImages(using: NoteFolderManager(preferences: preferences))
         }
     }
 
     /// Binds an `ActiveNoteController` to sync editor text, header title/status, autosave, and New Note actions.
     public func bind(activeNoteController: ActiveNoteController) {
         self.activeNoteController = activeNoteController
+        configureEditorImages(using: activeNoteController.folderManager)
         activeNoteController.onStateDidChange = { [weak self] state in
             self?.applyActiveNoteState(state)
         }
@@ -104,6 +107,13 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         }
         applyProgrammaticEditorText(activeNoteController.text)
         applyActiveNoteState(activeNoteController.currentState)
+    }
+
+    private func configureEditorImages(using folderManager: NoteFolderManager) {
+        editorView.assetManager = AssetManager(folderManager: folderManager)
+        editorView.configureImageLivePreview(noteFolderURLProvider: {
+            folderManager.noteFolderURL
+        })
     }
 
     public func toggle() {
