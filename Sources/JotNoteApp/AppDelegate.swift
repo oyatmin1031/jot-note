@@ -4,11 +4,15 @@ import JotNoteCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let preferences: PreferencesStore
+    private let folderManager: NoteFolderManager
     private let activeNoteController: ActiveNoteController
     private let panelController: CapturePanelController
-    private var hotkeyManager: GlobalHotkeyManager?
+    private let hotkeyManager: GlobalHotkeyManager
+    private let launchAtLoginService: LaunchAtLoginService
+    private let settingsModel: SettingsModel
+    private lazy var settingsWindowController = SettingsWindowController(model: settingsModel)
+    private var statusMenuController: StatusMenuController?
     private var statusItem: NSStatusItem?
-    private var toggleMenuItem: NSMenuItem?
 
     override init() {
         let preferences = UserDefaultsPreferencesStore()
@@ -17,12 +21,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             preferences: preferences,
             folderManager: folderManager
         )
-        self.preferences = preferences
-        self.activeNoteController = activeNoteController
-        self.panelController = CapturePanelController(
+        let panelController = CapturePanelController(
             preferences: preferences,
             activeNoteController: activeNoteController
         )
+        let launchAtLoginService = SystemLaunchAtLoginService()
+        let hotkeyManager = GlobalHotkeyManager { [weak panelController] in
+            Task { @MainActor in
+                panelController?.toggle()
+            }
+        }
+        let settingsModel = SettingsModel(
+            preferences: preferences,
+            folderManager: folderManager,
+            activeNoteController: activeNoteController,
+            hotkeyManager: hotkeyManager,
+            launchAtLoginService: launchAtLoginService
+        )
+
+        self.preferences = preferences
+        self.folderManager = folderManager
+        self.activeNoteController = activeNoteController
+        self.panelController = panelController
+        self.launchAtLoginService = launchAtLoginService
+        self.hotkeyManager = hotkeyManager
+        self.settingsModel = settingsModel
         super.init()
     }
 
@@ -30,27 +53,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         try? activeNoteController.restoreActiveNote()
         installMainMenuForTextEditing()
+        wirePanelCallbacks()
         setupStatusItem()
-        registerGlobalShortcut()
+        hotkeyManager.register(preferences.globalShortcut)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         activeNoteController.handleApplicationWillTerminate()
         panelController.onPanelWillHide?()
-        hotkeyManager?.unregister()
+        hotkeyManager.unregister()
     }
 
-    @objc private func toggleCapturePanel() {
-        panelController.toggle()
-    }
-
-    @objc private func startNewNote() {
-        activeNoteController.startNewNote()
-        panelController.show()
-    }
-
-    @objc private func quitApp() {
-        NSApp.terminate(nil)
+    private func wirePanelCallbacks() {
+        panelController.onOpenNoteFolderRequested = { [weak self] in
+            self?.openNoteFolder()
+        }
+        panelController.onOpenSettingsRequested = { [weak self] in
+            self?.openSettings()
+        }
     }
 
     private func setupStatusItem() {
@@ -59,53 +79,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let image = NSImage(systemSymbolName: "note.text", accessibilityDescription: "Jot Note")
             image?.isTemplate = true
             button.image = image
-            button.toolTip = "Jot Note (\(preferences.globalShortcut.displayString))"
         }
 
-        let menu = NSMenu()
-        let shortcut = preferences.globalShortcut
-        let openItem = NSMenuItem(
-            title: "Open Capture Panel",
-            action: #selector(toggleCapturePanel),
-            keyEquivalent: shortcut.menuKeyEquivalent
+        let menuController = StatusMenuController(
+            settingsModel: settingsModel,
+            onOpenCapturePanel: { [weak self] in
+                self?.panelController.toggle()
+            },
+            onNewNote: { [weak self] in
+                self?.activeNoteController.startNewNote()
+                self?.panelController.show()
+            },
+            onOpenNoteFolder: { [weak self] in
+                self?.openNoteFolder()
+            },
+            onOpenSettings: { [weak self] in
+                self?.openSettings()
+            },
+            onQuit: {
+                NSApp.terminate(nil)
+            }
         )
-        openItem.keyEquivalentModifierMask = shortcut.cocoaModifierFlags
-        openItem.target = self
-        menu.addItem(openItem)
-        self.toggleMenuItem = openItem
-
-        let newNoteItem = NSMenuItem(
-            title: "New Note",
-            action: #selector(startNewNote),
-            keyEquivalent: "n"
-        )
-        newNoteItem.keyEquivalentModifierMask = [.command]
-        newNoteItem.target = self
-        menu.addItem(newNoteItem)
-
-        menu.addItem(.separator())
-
-        let quitItem = NSMenuItem(
-            title: "Quit",
-            action: #selector(quitApp),
-            keyEquivalent: "q"
-        )
-        quitItem.keyEquivalentModifierMask = [.command]
-        quitItem.target = self
-        menu.addItem(quitItem)
-
-        item.menu = menu
+        menuController.attach(to: item)
+        self.statusMenuController = menuController
         self.statusItem = item
     }
 
-    private func registerGlobalShortcut() {
-        let manager = GlobalHotkeyManager { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.panelController.toggle()
-            }
-        }
-        manager.register(preferences.globalShortcut)
-        self.hotkeyManager = manager
+    private func openNoteFolder() {
+        _ = try? folderManager.openInFinder()
+    }
+
+    private func openSettings() {
+        settingsWindowController.showSettings()
     }
 
     private func installMainMenuForTextEditing() {

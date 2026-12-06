@@ -50,9 +50,18 @@ public struct ShortcutSpec: Equatable, Codable, Sendable {
         return output
     }
 
+    /// True if at least one non-Shift primary modifier (`Cmd`, `Ctrl`, or `Opt`) is present.
+    public var hasPrimaryModifier: Bool {
+        modifiers & UInt32(cmdKey | controlKey | optionKey) != 0
+    }
+
     /// Lowercase key equivalent string suitable for `NSMenuItem.keyEquivalent`.
     public var menuKeyEquivalent: String {
-        Self.keyLabel(for: Int(keyCode)).lowercased()
+        if let special = Self.menuSpecialKeyEquivalents[Int(keyCode)] {
+            return special
+        }
+        let label = Self.keyLabel(for: Int(keyCode))
+        return label.count == 1 ? label.lowercased() : ""
     }
 
     private static func keyLabel(for keyCode: Int) -> String {
@@ -61,6 +70,15 @@ public struct ShortcutSpec: Equatable, Codable, Sendable {
         }
         return "Key(\(keyCode))"
     }
+
+    private static let menuSpecialKeyEquivalents: [Int: String] = [
+        kVK_Space: " ",
+        kVK_Return: "\r",
+        kVK_Tab: "\t",
+        kVK_Escape: "\u{1b}",
+        kVK_Delete: "\u{08}",
+        kVK_ForwardDelete: "\u{7f}"
+    ]
 
     private static let keyCodeLabels: [Int: String] = [
         kVK_ANSI_A: "A", kVK_ANSI_B: "B", kVK_ANSI_C: "C", kVK_ANSI_D: "D",
@@ -77,6 +95,11 @@ public struct ShortcutSpec: Equatable, Codable, Sendable {
         kVK_ANSI_Semicolon: ";", kVK_ANSI_Quote: "'", kVK_ANSI_LeftBracket: "[",
         kVK_ANSI_RightBracket: "]", kVK_ANSI_Backslash: "\\", kVK_ANSI_Minus: "-",
         kVK_ANSI_Equal: "=", kVK_ANSI_Grave: "`",
-        kVK_Space: "Space", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Escape: "⎋"
+        kVK_Space: "Space", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Escape: "⎋",
+        kVK_Delete: "⌫", kVK_ForwardDelete: "⌦",
+        kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓",
+        kVK_F1: "F1", kVK_F2: "F2", kVK_F3: "F3", kVK_F4: "F4",
+        kVK_F5: "F5", kVK_F6: "F6", kVK_F7: "F7", kVK_F8: "F8",
+        kVK_F9: "F9", kVK_F10: "F10", kVK_F11: "F11", kVK_F12: "F12"
     ]
 }

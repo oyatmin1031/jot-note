@@ -1,0 +1,132 @@
+import AppKit
+import Combine
+import Foundation
+
+/// Coordinates Jot Note's 3-item Settings state across Preferences, Active Note Folder, Global Hotkey, and Launch at Login.
+@MainActor
+public final class SettingsModel: ObservableObject {
+    @Published public private(set) var noteFolderPath: String
+    @Published public private(set) var globalShortcut: ShortcutSpec
+    @Published public private(set) var isLaunchAtLoginEnabled: Bool
+    @Published public private(set) var errorMessage: String?
+
+    public var onGlobalShortcutChanged: ((ShortcutSpec) -> Void)?
+    public var onLaunchAtLoginChanged: ((Bool) -> Void)?
+
+    private let preferences: PreferencesStore
+    private let folderManager: NoteFolderManager
+    private let activeNoteController: ActiveNoteController
+    private let hotkeyManager: GlobalHotkeyManager
+    private let launchAtLoginService: LaunchAtLoginService
+    private let folderPicker: (URL) -> URL?
+
+    public init(
+        preferences: PreferencesStore,
+        folderManager: NoteFolderManager,
+        activeNoteController: ActiveNoteController,
+        hotkeyManager: GlobalHotkeyManager,
+        launchAtLoginService: LaunchAtLoginService,
+        folderPicker: (() -> URL?)? = nil
+    ) {
+        self.preferences = preferences
+        self.folderManager = folderManager
+        self.activeNoteController = activeNoteController
+        self.hotkeyManager = hotkeyManager
+        self.launchAtLoginService = launchAtLoginService
+        if let folderPicker {
+            self.folderPicker = { _ in folderPicker() }
+        } else {
+            self.folderPicker = Self.defaultFolderPicker
+        }
+        self.noteFolderPath = folderManager.noteFolderURL.path
+        self.globalShortcut = preferences.globalShortcut
+        self.isLaunchAtLoginEnabled = launchAtLoginService.isEnabled
+    }
+
+    /// Synchronizes published values with the underlying stores.
+    public func refresh() {
+        noteFolderPath = folderManager.noteFolderURL.path
+        globalShortcut = preferences.globalShortcut
+        isLaunchAtLoginEnabled = launchAtLoginService.isEnabled
+        errorMessage = nil
+    }
+
+    /// Prompts for a new Note Folder directory and switches the Active Note into it.
+    public func chooseNoteFolder() {
+        guard let selectedURL = folderPicker(folderManager.noteFolderURL) else {
+            return
+        }
+        switchNoteFolder(to: selectedURL)
+    }
+
+    /// Switches to `folderURL`, leaving existing Notes untouched in the old folder and starting a fresh Active Note.
+    public func switchNoteFolder(to folderURL: URL) {
+        do {
+            try activeNoteController.switchNoteFolder(to: folderURL)
+            noteFolderPath = folderManager.noteFolderURL.path
+            errorMessage = nil
+        } catch {
+            errorMessage = "Could not switch Note Folder: \(error.localizedDescription)"
+        }
+    }
+
+    /// Temporarily unregisters the active global shortcut while the recorder is listening for a new shortcut.
+    public func pauseGlobalHotkeyForRecording() {
+        hotkeyManager.unregister()
+    }
+
+    /// Re-registers the persisted global shortcut if shortcut recording was cancelled.
+    public func resumeGlobalHotkeyAfterRecording() {
+        guard !hotkeyManager.isRegistered else { return }
+        _ = hotkeyManager.register(globalShortcut)
+    }
+
+    /// Updates and immediately re-registers the global Capture Panel shortcut.
+    public func updateGlobalShortcut(_ newShortcut: ShortcutSpec) {
+        guard newShortcut.hasPrimaryModifier else {
+            resumeGlobalHotkeyAfterRecording()
+            errorMessage = "Shortcut must include ⌘, ⌃, or ⌥."
+            return
+        }
+
+        if hotkeyManager.register(newShortcut) {
+            preferences.globalShortcut = newShortcut
+            globalShortcut = newShortcut
+            errorMessage = nil
+            onGlobalShortcutChanged?(newShortcut)
+        } else {
+            _ = hotkeyManager.register(globalShortcut)
+            errorMessage = "Could not register \(newShortcut.displayString). It may already be in use."
+        }
+    }
+
+    /// Enables or disables Launch at Login via `LaunchAtLoginService`.
+    public func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            try launchAtLoginService.setEnabled(enabled)
+            isLaunchAtLoginEnabled = launchAtLoginService.isEnabled
+            errorMessage = nil
+            onLaunchAtLoginChanged?(isLaunchAtLoginEnabled)
+        } catch {
+            isLaunchAtLoginEnabled = launchAtLoginService.isEnabled
+            errorMessage = "Could not update Launch at Login: \(error.localizedDescription)"
+        }
+    }
+
+    /// Toggles Launch at Login state.
+    public func toggleLaunchAtLogin() {
+        setLaunchAtLogin(!isLaunchAtLoginEnabled)
+    }
+
+    private static func defaultFolderPicker(initialDirectory: URL) -> URL? {
+        let openPanel = NSOpenPanel()
+        openPanel.title = "Choose Note Folder"
+        openPanel.prompt = "Choose"
+        openPanel.canChooseFiles = false
+        openPanel.canChooseDirectories = true
+        openPanel.canCreateDirectories = true
+        openPanel.allowsMultipleSelection = false
+        openPanel.directoryURL = initialDirectory
+        return openPanel.runModal() == .OK ? openPanel.url : nil
+    }
+}

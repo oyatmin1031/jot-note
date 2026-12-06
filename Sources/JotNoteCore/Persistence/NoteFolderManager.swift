@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Manages the local Note Folder directory and plain `.md` Note file operations on disk.
@@ -41,6 +42,13 @@ public final class NoteFolderManager {
             try fileManager.createDirectory(at: folderURL, withIntermediateDirectories: true)
         }
         return canonicalURL(for: folderURL)
+    }
+
+    /// Ensures the active Note Folder exists on disk and reveals it in Finder (or via injected opener).
+    @discardableResult
+    public func openInFinder(using opener: (URL) -> Bool = { NSWorkspace.shared.open($0) }) throws -> Bool {
+        let folderURL = try ensureNoteFolderExists()
+        return opener(folderURL)
     }
 
     /// Returns true if `url` resides inside the current Note Folder.

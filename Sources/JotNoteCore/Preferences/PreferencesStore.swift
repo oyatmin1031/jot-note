@@ -13,6 +13,9 @@ public protocol PreferencesStore: AnyObject {
 
 public enum PreferencesDefaults {
     public static let editorFontSize: CGFloat = 15
+    public static let minEditorFontSize: CGFloat = 10
+    public static let maxEditorFontSize: CGFloat = 36
+    public static let editorFontZoomStep: CGFloat = 1
 }
 
 /// Deterministic in-memory `PreferencesStore` for unit tests and previews.

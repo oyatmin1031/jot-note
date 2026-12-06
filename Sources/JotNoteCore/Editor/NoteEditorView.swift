@@ -517,15 +517,13 @@ open class NoteEditorView: NSTextView {
 
     /// Updates editor font size without ever mutating `textStorage.string`.
     public func applyEditorFontSize(_ size: CGFloat) {
-        let clamped = max(10, min(36, size))
+        let clamped = max(
+            PreferencesDefaults.minEditorFontSize,
+            min(PreferencesDefaults.maxEditorFontSize, size)
+        )
         let newFont = NSFont.systemFont(ofSize: clamped)
         font = newFont
         livePreviewController.baseFontSize = clamped
-
-        var attributes = typingAttributes
-        attributes[.font] = newFont
-        attributes[.foregroundColor] = NSColor.textColor
-        typingAttributes = attributes
 
         if !hasMarkedText(), !isApplyingLivePreview, let storage = textStorage, storage.length > 0 {
             isApplyingLivePreview = true
@@ -533,6 +531,11 @@ open class NoteEditorView: NSTextView {
             livePreviewController.applyIfAllowed(to: self)
             tableFootnoteExtension?.syncTableOverlayFrames()
         }
+
+        var attributes = typingAttributes
+        attributes[.font] = newFont
+        attributes[.foregroundColor] = NSColor.textColor
+        typingAttributes = attributes
     }
 
     private func configureEditorDefaults() {

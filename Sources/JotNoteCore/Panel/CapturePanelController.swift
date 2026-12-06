@@ -43,12 +43,14 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
     public var isPinned: Bool {
         didSet {
             preferences.isPinned = isPinned
-            headerView.setPinned(isPinned)
+            applyPinnedState()
         }
     }
 
     public var onNewNoteRequested: (() -> Void)?
     public var onPanelWillHide: (() -> Void)?
+    public var onOpenNoteFolderRequested: (() -> Void)?
+    public var onOpenSettingsRequested: (() -> Void)?
 
     public private(set) var activeNoteController: ActiveNoteController?
 
@@ -87,7 +89,7 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         super.init()
 
         panel.delegate = self
-        headerView.setPinned(isPinned)
+        applyPinnedState()
         wireCallbacks()
         if let activeNoteController {
             bind(activeNoteController: activeNoteController)
@@ -147,6 +149,7 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         )
         panel.setFrame(resolvedFrame, display: true)
 
+        applyPinnedState()
         workspaceFocus.activateOwnApplication()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(editorView)
@@ -170,6 +173,34 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
 
     public func togglePinned() {
         isPinned.toggle()
+    }
+
+    public func zoomIn() {
+        setEditorFontSize(preferences.editorFontSize + PreferencesDefaults.editorFontZoomStep)
+    }
+
+    public func zoomOut() {
+        setEditorFontSize(preferences.editorFontSize - PreferencesDefaults.editorFontZoomStep)
+    }
+
+    public func resetZoom() {
+        setEditorFontSize(PreferencesDefaults.editorFontSize)
+    }
+
+    public func setEditorFontSize(_ size: CGFloat) {
+        let clamped = max(
+            PreferencesDefaults.minEditorFontSize,
+            min(PreferencesDefaults.maxEditorFontSize, size)
+        )
+        preferences.editorFontSize = clamped
+        editorView.applyEditorFontSize(clamped)
+    }
+
+    private func applyPinnedState() {
+        headerView.setPinned(isPinned)
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
     }
 
     public func windowDidResignKey(_ notification: Notification) {
@@ -206,6 +237,21 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         }
         panel.onNewNoteShortcut = { [weak self] in
             self?.handleNewNoteRequested()
+        }
+        panel.onZoomInShortcut = { [weak self] in
+            self?.zoomIn()
+        }
+        panel.onZoomOutShortcut = { [weak self] in
+            self?.zoomOut()
+        }
+        panel.onResetZoomShortcut = { [weak self] in
+            self?.resetZoom()
+        }
+        panel.onOpenNoteFolderShortcut = { [weak self] in
+            self?.onOpenNoteFolderRequested?()
+        }
+        panel.onOpenSettingsShortcut = { [weak self] in
+            self?.onOpenSettingsRequested?()
         }
     }
 

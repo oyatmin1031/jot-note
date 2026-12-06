@@ -1,0 +1,169 @@
+import AppKit
+import Carbon.HIToolbox
+import SwiftUI
+
+/// Clean 3-control Preferences view: Note Folder, Global Shortcut, and Launch at Login.
+public struct SettingsView: View {
+    @ObservedObject private var model: SettingsModel
+
+    public init(model: SettingsModel) {
+        self.model = model
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 14) {
+                GridRow {
+                    Text("Note Folder")
+                        .font(.body)
+                        .gridColumnAlignment(.trailing)
+
+                    HStack(spacing: 8) {
+                        Text(abbreviatedPath(model.noteFolderPath))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+                            )
+                            .help(model.noteFolderPath)
+
+                        Button("Choose...") {
+                            model.chooseNoteFolder()
+                        }
+                    }
+                }
+
+                GridRow {
+                    Text("Global Shortcut")
+                        .font(.body)
+                        .gridColumnAlignment(.trailing)
+
+                    ShortcutRecorderButton(
+                        shortcut: model.globalShortcut,
+                        onStartRecording: {
+                            model.pauseGlobalHotkeyForRecording()
+                        },
+                        onCancelRecording: {
+                            model.resumeGlobalHotkeyAfterRecording()
+                        },
+                        onShortcutRecorded: { newShortcut in
+                            model.updateGlobalShortcut(newShortcut)
+                        }
+                    )
+                }
+
+                GridRow {
+                    Text("Launch at Login")
+                        .font(.body)
+                        .gridColumnAlignment(.trailing)
+
+                    Toggle("", isOn: Binding(
+                        get: { model.isLaunchAtLoginEnabled },
+                        set: { model.setLaunchAtLogin($0) }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                }
+            }
+
+            if let errorMessage = model.errorMessage {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
+    }
+
+    private func abbreviatedPath(_ path: String) -> String {
+        (path as NSString).abbreviatingWithTildeInPath
+    }
+}
+
+/// Interactive button that captures a new global key + modifier combination when clicked.
+private struct ShortcutRecorderButton: View {
+    let shortcut: ShortcutSpec
+    let onStartRecording: () -> Void
+    let onCancelRecording: () -> Void
+    let onShortcutRecorded: (ShortcutSpec) -> Void
+
+    @State private var isRecording = false
+    @State private var eventMonitor: Any?
+
+    var body: some View {
+        Button {
+            if isRecording {
+                stopRecording(cancelled: true)
+            } else {
+                startRecording()
+            }
+        } label: {
+            Text(isRecording ? "Type shortcut…" : shortcut.displayString)
+                .font(.system(.body, design: .rounded).weight(.medium))
+                .foregroundStyle(isRecording ? Color.accentColor : Color.primary)
+                .frame(minWidth: 130)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(isRecording ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlBackgroundColor))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(isRecording ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: isRecording ? 1.5 : 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Global Shortcut")
+        .accessibilityValue(isRecording ? "Recording" : shortcut.displayString)
+        .onDisappear {
+            if isRecording {
+                stopRecording(cancelled: true)
+            }
+        }
+    }
+
+    private func startRecording() {
+        isRecording = true
+        onStartRecording()
+
+        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+
+            if event.keyCode == UInt16(kVK_Escape), flags.isEmpty {
+                stopRecording(cancelled: true)
+                return nil
+            }
+
+            let candidate = ShortcutSpec(keyCode: event.keyCode, cocoaModifiers: flags)
+            guard candidate.hasPrimaryModifier else {
+                NSSound.beep()
+                return nil
+            }
+
+            stopRecording(cancelled: false)
+            onShortcutRecorded(candidate)
+            return nil
+        }
+    }
+
+    private func stopRecording(cancelled: Bool) {
+        if let eventMonitor {
+            NSEvent.removeMonitor(eventMonitor)
+            self.eventMonitor = nil
+        }
+        isRecording = false
+        if cancelled {
+            onCancelRecording()
+        }
+    }
+}
