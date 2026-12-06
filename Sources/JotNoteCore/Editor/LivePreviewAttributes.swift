@@ -9,6 +9,7 @@ public extension NSAttributedString.Key {
     static let jotBlockquoteDepth = NSAttributedString.Key("jotnote.blockquoteDepth")
     static let jotHorizontalRule = NSAttributedString.Key("jotnote.horizontalRule")
     static let jotCodeBackground = NSAttributedString.Key("jotnote.codeBackground")
+    static let jotMathExpression = NSAttributedString.Key("jotnote.mathExpression")
 }
 
 /// Metadata attached to a task-list checkbox range for hit-testing and custom rendering.
