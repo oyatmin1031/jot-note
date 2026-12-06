@@ -4,6 +4,8 @@ import AppKit
 /// without mutating `NSTextStorage.string`.
 @MainActor
 public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
+    public var theme: AppTheme = .system
+
     public override init() {
         super.init()
         delegate = self
@@ -183,7 +185,7 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
             let glyphRange = self.glyphRange(forCharacterRange: subrange, actualCharacterRange: nil)
             self.enumerateLineFragments(forGlyphRange: glyphRange) { lineRect, _, container, _, _ in
                 let padding = container.lineFragmentPadding
-                NSColor.tertiaryLabelColor.setFill()
+                self.theme.palette.blockquoteBar.setFill()
                 for level in 0..<depth {
                     let x = origin.x + padding + 4 + CGFloat(level) * 14
                     let barRect = NSRect(x: x, y: origin.y + lineRect.minY + 2, width: 2.5, height: max(4, lineRect.height - 4))
@@ -204,7 +206,7 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
             let width = max(20, (container?.size.width ?? 200) - padding * 2)
             let y = (origin.y + lineRect.midY).rounded()
 
-            NSColor.separatorColor.setFill()
+            theme.palette.separator.setFill()
             NSRect(x: origin.x + padding, y: y, width: width, height: 1).fill()
         }
     }
@@ -223,7 +225,7 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
             let diameter: CGFloat = 5
             let x = origin.x + padding + indent + 5
             let y = origin.y + lineRect.midY - diameter / 2
-            NSColor.secondaryLabelColor.setFill()
+            theme.palette.secondaryText.setFill()
             NSBezierPath(ovalIn: NSRect(x: x, y: y, width: diameter, height: diameter)).fill()
         }
     }
@@ -246,7 +248,7 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
             let boxPath = NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3)
 
             if metadata.isChecked {
-                NSColor.controlAccentColor.setFill()
+                theme.palette.accent.setFill()
                 boxPath.fill()
 
                 let check = NSBezierPath()
@@ -259,7 +261,7 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
                 NSColor.white.setStroke()
                 check.stroke()
             } else {
-                NSColor.secondaryLabelColor.setStroke()
+                theme.palette.secondaryText.setStroke()
                 boxPath.lineWidth = 1.25
                 boxPath.stroke()
             }
@@ -327,7 +329,7 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
             MathExpressionRenderer.draw(
                 math.layout,
                 in: drawRect,
-                textColor: .textColor,
+                textColor: theme.palette.text,
                 context: cgContext,
                 isFlipped: true
             )

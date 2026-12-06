@@ -89,6 +89,7 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         super.init()
 
         panel.delegate = self
+        applyTheme(preferences.theme)
         applyPinnedState()
         wireCallbacks()
         if let activeNoteController {
@@ -173,6 +174,10 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         if restorePreviousApp, let pidToRestore {
             workspaceFocus.activateApplication(pid: pidToRestore)
         }
+    }
+
+    public func applyTheme(_ theme: AppTheme) {
+        panel.applyTheme(theme)
     }
 
     public func togglePinned() {

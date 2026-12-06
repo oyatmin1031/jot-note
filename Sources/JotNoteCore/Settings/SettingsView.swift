@@ -60,6 +60,24 @@ public struct SettingsView: View {
                 }
 
                 GridRow {
+                    Text("Theme")
+                        .font(.body)
+                        .gridColumnAlignment(.trailing)
+
+                    Picker("", selection: Binding(
+                        get: { model.theme },
+                        set: { model.setTheme($0) }
+                    )) {
+                        ForEach(AppTheme.allCases, id: \.self) { theme in
+                            Text(theme.displayName).tag(theme)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .frame(maxWidth: 200, alignment: .leading)
+                }
+
+                GridRow {
                     Text("Launch at Login")
                         .font(.body)
                         .gridColumnAlignment(.trailing)

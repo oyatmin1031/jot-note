@@ -18,25 +18,28 @@ public final class LivePreviewStyler {
         note: ParsedMarkdownNote,
         activeRange: NSRange,
         baseFontSize: CGFloat,
+        theme: AppTheme = .system,
         extensions: [LivePreviewExtension] = []
     ) {
         let fullRange = NSRange(location: 0, length: textStorage.length)
         guard fullRange.length > 0 else { return }
 
+        let palette = theme.palette
         let baseFont = NSFont.systemFont(ofSize: baseFontSize)
         let defaultParagraphStyle = NSParagraphStyle.default
 
         textStorage.beginEditing()
         defer { textStorage.endEditing() }
 
-        resetBaseAttributes(in: textStorage, range: fullRange, baseFont: baseFont, paragraphStyle: defaultParagraphStyle)
+        resetBaseAttributes(in: textStorage, range: fullRange, baseFont: baseFont, textColor: palette.text, paragraphStyle: defaultParagraphStyle)
 
         for heading in note.headings where !Self.isRangeActive(heading.lineRange, activeRange: activeRange) {
-            applyHeading(heading, to: textStorage, baseFontSize: baseFontSize)
+            applyHeading(heading, to: textStorage, baseFontSize: baseFontSize, palette: palette)
         }
 
-        for block in note.fencedCodeBlocks where !Self.isRangeActive(block.fullRange, activeRange: activeRange) {
-            applyFencedCodeBlock(block, to: textStorage, baseFontSize: baseFontSize)
+        for block in note.fencedCodeBlocks {
+            let active = Self.isRangeActive(block.fullRange, activeRange: activeRange)
+            applyFencedCodeBlock(block, isActive: active, to: textStorage, baseFontSize: baseFontSize, palette: palette)
         }
 
         for hr in note.horizontalRules where !Self.isRangeActive(hr.lineRange, activeRange: activeRange) {
@@ -44,23 +47,24 @@ public final class LivePreviewStyler {
         }
 
         for quote in note.blockquotes where !Self.isRangeActive(quote.lineRange, activeRange: activeRange) {
-            applyBlockquote(quote, to: textStorage)
+            applyBlockquote(quote, to: textStorage, palette: palette)
         }
 
         for item in note.listItems where !Self.isRangeActive(item.lineRange, activeRange: activeRange) {
-            applyListItem(item, to: textStorage)
+            applyListItem(item, to: textStorage, palette: palette)
         }
 
         for span in note.inlineSpans where !Self.isRangeActive(span.fullRange, activeRange: activeRange) {
-            applyInlineSpan(span, to: textStorage)
+            applyInlineSpan(span, to: textStorage, palette: palette)
         }
 
         for link in note.links {
             let active = Self.isRangeActive(link.fullRange, activeRange: activeRange)
-            applyLink(link, isActive: active, to: textStorage)
+            applyLink(link, isActive: active, to: textStorage, palette: palette)
         }
 
         for ext in extensions {
+            ext.updateTheme(theme)
             ext.applyAdditionalPreview(
                 to: textStorage,
                 note: note,
@@ -74,12 +78,13 @@ public final class LivePreviewStyler {
         in textStorage: NSTextStorage,
         range: NSRange,
         baseFont: NSFont,
+        textColor: NSColor,
         paragraphStyle: NSParagraphStyle
     ) {
         textStorage.setAttributes(
             [
                 .font: baseFont,
-                .foregroundColor: NSColor.textColor,
+                .foregroundColor: textColor,
                 .paragraphStyle: paragraphStyle
             ],
             range: range
@@ -89,13 +94,14 @@ public final class LivePreviewStyler {
     private func applyHeading(
         _ heading: ParsedMarkdownNote.Heading,
         to textStorage: NSTextStorage,
-        baseFontSize: CGFloat
+        baseFontSize: CGFloat,
+        palette: ThemePalette
     ) {
         Self.hideSyntax(in: heading.markerRange, of: textStorage)
 
         let spec = Self.headingScales[heading.level] ?? (1.0, .semibold)
         let headingFont = NSFont.systemFont(ofSize: (baseFontSize * spec.scale).rounded(), weight: spec.weight)
-        let contentColor: NSColor = heading.level == 6 ? .secondaryLabelColor : .textColor
+        let contentColor: NSColor = heading.level == 6 ? palette.secondaryText : palette.heading
 
         if heading.contentRange.length > 0 {
             textStorage.addAttributes(
@@ -110,27 +116,62 @@ public final class LivePreviewStyler {
 
     private func applyFencedCodeBlock(
         _ block: ParsedMarkdownNote.FencedCodeBlock,
+        isActive: Bool,
         to textStorage: NSTextStorage,
-        baseFontSize: CGFloat
+        baseFontSize: CGFloat,
+        palette: ThemePalette
     ) {
-        Self.hideSyntax(in: block.openFenceRange, of: textStorage)
-        if let closeFence = block.closeFenceRange {
-            Self.hideSyntax(in: closeFence, of: textStorage)
-        }
-
         let monoSize = max(10, (baseFontSize * 0.93).rounded())
         let monoFont = NSFont.monospacedSystemFont(ofSize: monoSize, weight: .regular)
-        let blockTint = NSColor.labelColor.withAlphaComponent(0.06)
+
+        if isActive {
+            textStorage.addAttributes(
+                [
+                    .font: monoFont,
+                    .foregroundColor: palette.text,
+                    .backgroundColor: palette.codeBlockBackground,
+                    .jotCodeBackground: true
+                ],
+                range: block.openFenceRange
+            )
+            if let closeFence = block.closeFenceRange {
+                textStorage.addAttributes(
+                    [
+                        .font: monoFont,
+                        .foregroundColor: palette.text,
+                        .backgroundColor: palette.codeBlockBackground,
+                        .jotCodeBackground: true
+                    ],
+                    range: closeFence
+                )
+            }
+        } else {
+            Self.hideSyntax(in: block.openFenceRange, of: textStorage)
+            if let closeFence = block.closeFenceRange {
+                Self.hideSyntax(in: closeFence, of: textStorage)
+            }
+        }
 
         for contentLine in block.contentLineRanges where contentLine.length > 0 {
             textStorage.addAttributes(
                 [
                     .font: monoFont,
-                    .backgroundColor: blockTint,
+                    .foregroundColor: palette.text,
+                    .backgroundColor: palette.codeBlockBackground,
                     .jotCodeBackground: true
                 ],
                 range: contentLine
             )
+        }
+
+        let tokens = CodeSyntaxHighlighter.highlight(text: textStorage.string, block: block)
+        for token in tokens where NSMaxRange(token.range) <= textStorage.length {
+            let tokenColor = CodeSyntaxHighlighter.color(for: token.kind, in: palette)
+            textStorage.addAttribute(.foregroundColor, value: tokenColor, range: token.range)
+            if token.kind == .comment {
+                let italicMono = NSFontManager.shared.convert(monoFont, toHaveTrait: .italicFontMask)
+                textStorage.addAttribute(.font, value: italicMono, range: token.range)
+            }
         }
     }
 
@@ -153,7 +194,8 @@ public final class LivePreviewStyler {
 
     private func applyBlockquote(
         _ quote: ParsedMarkdownNote.BlockquoteLine,
-        to textStorage: NSTextStorage
+        to textStorage: NSTextStorage,
+        palette: ThemePalette
     ) {
         Self.hideSyntax(in: quote.markerRange, of: textStorage)
         let indent = CGFloat(quote.depth) * 14
@@ -169,13 +211,14 @@ public final class LivePreviewStyler {
             range: quote.lineRange
         )
         if quote.contentRange.length > 0 {
-            textStorage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: quote.contentRange)
+            textStorage.addAttribute(.foregroundColor, value: palette.secondaryText, range: quote.contentRange)
         }
     }
 
     private func applyListItem(
         _ item: ParsedMarkdownNote.ListItem,
-        to textStorage: NSTextStorage
+        to textStorage: NSTextStorage,
+        palette: ThemePalette
     ) {
         let baseIndent = CGFloat(item.indentColumns) * 8 + 4
         let style = NSMutableParagraphStyle()
@@ -189,7 +232,7 @@ public final class LivePreviewStyler {
             Self.hideSyntax(in: item.glyphRange, of: textStorage)
             textStorage.addAttribute(.jotBullet, value: true, range: item.glyphRange)
         case .ordered:
-            textStorage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: item.markerRange)
+            textStorage.addAttribute(.foregroundColor, value: palette.secondaryText, range: item.markerRange)
         case let .checkbox(checked, boxRange):
             Self.hideSyntax(in: item.glyphRange, of: textStorage)
             let metadata = JotCheckboxMetadata(isChecked: checked, boxRange: boxRange, lineRange: item.lineRange)
@@ -197,7 +240,7 @@ public final class LivePreviewStyler {
             if checked, item.contentRange.length > 0 {
                 textStorage.addAttributes(
                     [
-                        .foregroundColor: NSColor.secondaryLabelColor,
+                        .foregroundColor: palette.secondaryText,
                         .strikethroughStyle: NSUnderlineStyle.single.rawValue
                     ],
                     range: item.contentRange
@@ -209,7 +252,8 @@ public final class LivePreviewStyler {
     private func applyLink(
         _ link: ParsedMarkdownNote.LinkSpan,
         isActive: Bool,
-        to textStorage: NSTextStorage
+        to textStorage: NSTextStorage,
+        palette: ThemePalette
     ) {
         if let url = link.url {
             textStorage.addAttribute(.jotLinkURL, value: url, range: link.fullRange)
@@ -221,7 +265,7 @@ public final class LivePreviewStyler {
 
         guard link.textRange.length > 0 else { return }
         var attributes: [NSAttributedString.Key: Any] = [
-            .foregroundColor: NSColor.linkColor,
+            .foregroundColor: palette.link,
             .underlineStyle: NSUnderlineStyle.single.rawValue
         ]
         if let url = link.url {
@@ -232,7 +276,8 @@ public final class LivePreviewStyler {
 
     private func applyInlineSpan(
         _ span: ParsedMarkdownNote.InlineSpan,
-        to textStorage: NSTextStorage
+        to textStorage: NSTextStorage,
+        palette: ThemePalette
     ) {
         Self.hideSyntax(in: span.openMarkerRange, of: textStorage)
         Self.hideSyntax(in: span.closeMarkerRange, of: textStorage)
@@ -246,7 +291,7 @@ public final class LivePreviewStyler {
         case .strikethrough:
             textStorage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: span.contentRange)
         case .inlineCode:
-            applyInlineCodeStyle(in: span.contentRange, of: textStorage)
+            applyInlineCodeStyle(in: span.contentRange, of: textStorage, palette: palette)
         }
     }
 
@@ -258,8 +303,7 @@ public final class LivePreviewStyler {
         }
     }
 
-    private func applyInlineCodeStyle(in range: NSRange, of textStorage: NSTextStorage) {
-        let codeTint = NSColor.labelColor.withAlphaComponent(0.08)
+    private func applyInlineCodeStyle(in range: NSRange, of textStorage: NSTextStorage, palette: ThemePalette) {
         textStorage.enumerateAttribute(.font, in: range, options: []) { value, subrange, _ in
             let currentSize = (value as? NSFont)?.pointSize ?? PreferencesDefaults.editorFontSize
             let monoSize = max(10, (currentSize * 0.93).rounded())
@@ -267,7 +311,8 @@ public final class LivePreviewStyler {
             textStorage.addAttributes(
                 [
                     .font: monoFont,
-                    .backgroundColor: codeTint,
+                    .foregroundColor: palette.inlineCodeText,
+                    .backgroundColor: palette.inlineCodeBackground,
                     .jotCodeBackground: true
                 ],
                 range: subrange
@@ -313,6 +358,7 @@ public final class LivePreviewStyler {
 @MainActor
 public final class LivePreviewController {
     public var baseFontSize: CGFloat
+    public var theme: AppTheme = .system
     public var extensions: [LivePreviewExtension] = []
     public var urlOpener: (URL) -> Bool
 
@@ -322,9 +368,11 @@ public final class LivePreviewController {
 
     public init(
         baseFontSize: CGFloat = PreferencesDefaults.editorFontSize,
+        theme: AppTheme = .system,
         urlOpener: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }
     ) {
         self.baseFontSize = baseFontSize
+        self.theme = theme
         self.urlOpener = urlOpener
     }
 
@@ -340,6 +388,7 @@ public final class LivePreviewController {
             note: note,
             activeRange: active,
             baseFontSize: baseFontSize,
+            theme: theme,
             extensions: extensions
         )
     }

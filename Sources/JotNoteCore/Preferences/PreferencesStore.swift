@@ -9,6 +9,7 @@ public protocol PreferencesStore: AnyObject {
     var capturePanelFrame: CGRect? { get set }
     var editorFontSize: CGFloat { get set }
     var isPinned: Bool { get set }
+    var theme: AppTheme { get set }
 }
 
 public enum PreferencesDefaults {
@@ -26,6 +27,7 @@ public final class InMemoryPreferencesStore: PreferencesStore {
     public var capturePanelFrame: CGRect?
     public var editorFontSize: CGFloat
     public var isPinned: Bool
+    public var theme: AppTheme
 
     public init(
         globalShortcut: ShortcutSpec = .defaultCaptureShortcut,
@@ -33,7 +35,8 @@ public final class InMemoryPreferencesStore: PreferencesStore {
         activeNotePath: String? = nil,
         capturePanelFrame: CGRect? = nil,
         editorFontSize: CGFloat = PreferencesDefaults.editorFontSize,
-        isPinned: Bool = false
+        isPinned: Bool = false,
+        theme: AppTheme = .system
     ) {
         self.globalShortcut = globalShortcut
         self.noteFolderPath = noteFolderPath
@@ -41,6 +44,7 @@ public final class InMemoryPreferencesStore: PreferencesStore {
         self.capturePanelFrame = capturePanelFrame
         self.editorFontSize = editorFontSize
         self.isPinned = isPinned
+        self.theme = theme
     }
 }
 
@@ -54,6 +58,7 @@ public final class UserDefaultsPreferencesStore: PreferencesStore {
         static let capturePanelFrame = "jotnote.capturePanelFrame"
         static let editorFontSize = "jotnote.editorFontSize"
         static let isPinned = "jotnote.isPinned"
+        static let theme = "jotnote.theme"
     }
 
     private let defaults: UserDefaults
@@ -135,5 +140,18 @@ public final class UserDefaultsPreferencesStore: PreferencesStore {
     public var isPinned: Bool {
         get { defaults.bool(forKey: Keys.isPinned) }
         set { defaults.set(newValue, forKey: Keys.isPinned) }
+    }
+
+    public var theme: AppTheme {
+        get {
+            guard let raw = defaults.string(forKey: Keys.theme),
+                  let parsed = AppTheme(rawValue: raw) else {
+                return .system
+            }
+            return parsed
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Keys.theme)
+        }
     }
 }

@@ -70,6 +70,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panelController.onOpenSettingsRequested = { [weak self] in
             self?.openSettings()
         }
+        settingsModel.onThemeChanged = { [weak self] theme in
+            self?.panelController.applyTheme(theme)
+        }
     }
 
     private func setupStatusItem() {

@@ -22,6 +22,7 @@ public final class TableOverlayView: NSView {
 
     public let table: GFMTable
     public let baseFontSize: CGFloat
+    public let theme: AppTheme
     public let metrics: LayoutMetrics
     public var onCellClicked: ((_ row: Int, _ column: Int, _ characterOffset: Int) -> Void)?
 
@@ -33,10 +34,12 @@ public final class TableOverlayView: NSView {
         table: GFMTable,
         availableWidth: CGFloat,
         baseFontSize: CGFloat,
+        theme: AppTheme = .system,
         onCellClicked: ((_ row: Int, _ column: Int, _ characterOffset: Int) -> Void)? = nil
     ) {
         self.table = table
         self.baseFontSize = baseFontSize
+        self.theme = theme
         self.metrics = Self.layoutMetrics(for: table, availableWidth: availableWidth, baseFontSize: baseFontSize)
         self.onCellClicked = onCellClicked
         super.init(frame: NSRect(origin: .zero, size: metrics.totalSize))
@@ -141,13 +144,15 @@ public final class TableOverlayView: NSView {
         NSGraphicsContext.saveGraphicsState()
         clipPath.addClip()
 
+        let palette = theme.palette
+
         // Base table background
-        NSColor.textBackgroundColor.withAlphaComponent(0.6).setFill()
+        palette.tableBackground.setFill()
         boundsRect.fill()
 
         // Header background
         if let headerHeight = metrics.rowHeights.first {
-            NSColor.labelColor.withAlphaComponent(0.06).setFill()
+            palette.tableHeaderBackground.setFill()
             NSRect(x: 0, y: 0, width: boundsRect.width, height: headerHeight).fill()
         }
 
@@ -156,14 +161,14 @@ public final class TableOverlayView: NSView {
         for rowIndex in 1..<metrics.rowHeights.count {
             let h = metrics.rowHeights[rowIndex]
             if rowIndex % 2 == 0 {
-                NSColor.labelColor.withAlphaComponent(0.025).setFill()
+                palette.tableAlternatingRowBackground.setFill()
                 NSRect(x: 0, y: currentY, width: boundsRect.width, height: h).fill()
             }
             currentY += h
         }
 
         // Inner horizontal borders
-        let borderColor = NSColor.labelColor.withAlphaComponent(0.16)
+        let borderColor = palette.tableBorder
         borderColor.setStroke()
         var yCursor: CGFloat = 0
         for rowIndex in 0..<(metrics.rowHeights.count - 1) {
@@ -269,7 +274,7 @@ public final class TableOverlayView: NSView {
         alignment: GFMTable.Alignment
     ) {
         guard !text.isEmpty else { return }
-        let attr = Self.styledCellText(text, font: font, alignment: alignment)
+        let attr = Self.styledCellText(text, font: font, alignment: alignment, palette: theme.palette)
         let textBounds = cellRect.insetBy(dx: Self.horizontalPadding, dy: Self.verticalPadding)
         let measured = attr.boundingRect(
             with: NSSize(width: textBounds.width, height: .greatestFiniteMagnitude),
@@ -283,7 +288,8 @@ public final class TableOverlayView: NSView {
     private static func styledCellText(
         _ text: String,
         font: NSFont,
-        alignment: GFMTable.Alignment
+        alignment: GFMTable.Alignment,
+        palette: ThemePalette = .system
     ) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
         switch alignment {
@@ -301,7 +307,7 @@ public final class TableOverlayView: NSView {
             string: text,
             attributes: [
                 .font: font,
-                .foregroundColor: NSColor.textColor,
+                .foregroundColor: palette.text,
                 .paragraphStyle: paragraph
             ]
         )
@@ -324,7 +330,8 @@ public final class TableOverlayView: NSView {
                 let mono = NSFont.monospacedSystemFont(ofSize: max(10, (font.pointSize * 0.93).rounded()), weight: .regular)
                 mutable.addAttributes([
                     .font: mono,
-                    .backgroundColor: NSColor.labelColor.withAlphaComponent(0.08)
+                    .foregroundColor: palette.inlineCodeText,
+                    .backgroundColor: palette.inlineCodeBackground
                 ], range: span.contentRange)
             }
         }
@@ -334,7 +341,7 @@ public final class TableOverlayView: NSView {
             hiddenRanges.append(link.closeAndURLRange)
             if link.textRange.length > 0 {
                 mutable.addAttributes([
-                    .foregroundColor: NSColor.linkColor,
+                    .foregroundColor: palette.link,
                     .underlineStyle: NSUnderlineStyle.single.rawValue
                 ], range: link.textRange)
             }

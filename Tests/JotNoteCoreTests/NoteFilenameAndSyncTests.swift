@@ -420,7 +420,8 @@ struct NoteFilenameAndSyncTests {
         panelController.editorView.didChangeText()
         #expect(panelController.editorView.hasMarkedText())
 
-        panelController.headerView.newNoteButton.performClick(nil)
+        let newNoteButton = panelController.headerView.newNoteButton
+        #expect(newNoteButton.sendAction(newNoteButton.action, to: newNoteButton.target))
         #expect(panelController.editorView.hasMarkedText() == false)
         #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("글.md").path))
         #expect(controller.activeNoteURL == nil)

@@ -9,9 +9,14 @@ public final class GFMTableFootnoteExtension: LivePreviewExtension {
     private var overlayViews: [TableOverlayView] = []
     private var lastBaseFontSize: CGFloat = PreferencesDefaults.editorFontSize
     private var lastAppliedWidth: CGFloat = 0
+    private var theme: AppTheme = .system
 
     public init(editorView: NoteEditorView? = nil) {
         self.editorView = editorView
+    }
+
+    public func updateTheme(_ theme: AppTheme) {
+        self.theme = theme
     }
 
     public func applyAdditionalPreview(
@@ -32,7 +37,7 @@ public final class GFMTableFootnoteExtension: LivePreviewExtension {
                 textStorage.setAttributes(
                     [
                         .font: baseFont,
-                        .foregroundColor: NSColor.textColor,
+                        .foregroundColor: theme.palette.text,
                         .paragraphStyle: NSParagraphStyle.default
                     ],
                     range: table.fullRange
@@ -168,7 +173,8 @@ public final class GFMTableFootnoteExtension: LivePreviewExtension {
             let overlay = TableOverlayView(
                 table: table,
                 availableWidth: availableWidth,
-                baseFontSize: baseFontSize
+                baseFontSize: baseFontSize,
+                theme: theme
             ) { [weak editorView] _, _, charOffset in
                 guard let editorView, !editorView.hasMarkedText() else { return }
                 if let window = editorView.window {
@@ -233,17 +239,18 @@ public final class GFMTableFootnoteExtension: LivePreviewExtension {
         LivePreviewStyler.hideSyntax(in: def.closeBracketRange, of: textStorage)
 
         let labelFont = NSFont.systemFont(ofSize: max(10, (baseFontSize * 0.85).rounded()), weight: .semibold)
+        let palette = theme.palette
         textStorage.addAttributes(
             [
                 .font: labelFont,
-                .foregroundColor: NSColor.linkColor
+                .foregroundColor: palette.link
             ],
             range: def.idRange
         )
         textStorage.addAttributes(
             [
                 .font: labelFont,
-                .foregroundColor: NSColor.secondaryLabelColor
+                .foregroundColor: palette.secondaryText
             ],
             range: def.colonRange
         )
@@ -272,7 +279,7 @@ public final class GFMTableFootnoteExtension: LivePreviewExtension {
                 textStorage.addAttribute(.font, value: scaledFont, range: subrange)
             }
             if attrs[.link] == nil {
-                textStorage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: subrange)
+                textStorage.addAttribute(.foregroundColor, value: palette.secondaryText, range: subrange)
             }
         }
     }
@@ -299,7 +306,7 @@ public final class GFMTableFootnoteExtension: LivePreviewExtension {
             [
                 .font: supFont,
                 .baselineOffset: baselineOffset,
-                .foregroundColor: NSColor.linkColor
+                .foregroundColor: theme.palette.link
             ],
             range: ref.idRange
         )

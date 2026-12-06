@@ -27,8 +27,13 @@ open class NoteEditorView: NSTextView {
     /// Installed image live-preview extension when configured for a Note Folder.
     public private(set) var imageLivePreviewExtension: ImageLivePreviewExtension?
 
+    /// Currently active theme applied to editor chrome and live preview.
+    public private(set) var currentTheme: AppTheme = .system
+
+    private var autoPairingTracker = AutoPairingTracker()
     private var tableFootnoteExtension: GFMTableFootnoteExtension?
     private var isApplyingLivePreview = false
+    private var isApplyingAutoPairing = false
     private var isUnmarkingText = false
 
     public override init(frame frameRect: NSRect) {
@@ -52,6 +57,7 @@ open class NoteEditorView: NSTextView {
 
     open override var string: String {
         didSet {
+            autoPairingTracker.reset()
             requestLivePreviewPassIfAllowed()
         }
     }
@@ -134,7 +140,83 @@ open class NoteEditorView: NSTextView {
     ) {
         super.setSelectedRange(charRange, affinity: affinity, stillSelecting: stillSelectingFlag)
         if !stillSelectingFlag && !isApplyingLivePreview && !isUnmarkingText {
+            if !isApplyingAutoPairing, charRange.length == 0 {
+                autoPairingTracker.pruneForCaret(location: charRange.location)
+            }
             requestLivePreviewPassIfAllowed()
+        }
+    }
+
+    open override func insertText(_ string: Any, replacementRange: NSRange) {
+        let plainText: String?
+        if let str = string as? String {
+            plainText = str
+        } else if let attr = string as? NSAttributedString {
+            plainText = attr.string
+        } else {
+            plainText = nil
+        }
+
+        if let plainText,
+           plainText.count == 1,
+           let ch = plainText.first,
+           !hasMarkedText(),
+           replacementRange.location == NSNotFound || replacementRange == selectedRange(),
+           let decision = EditorAutoPairing.decisionForInsert(
+               character: ch,
+               in: self.string,
+               selectedRange: selectedRange(),
+               tracker: &autoPairingTracker
+           ) {
+            applyAutoPairingDecision(decision)
+            return
+        }
+
+        if let plainText, !hasMarkedText() {
+            let currentSelection = selectedRange()
+            let targetRange = replacementRange.location == NSNotFound ? currentSelection : replacementRange
+            let delta = (plainText as NSString).length - targetRange.length
+            autoPairingTracker.applyEditShift(at: NSMaxRange(targetRange), deltaUTF16: delta)
+        }
+
+        super.insertText(string, replacementRange: replacementRange)
+    }
+
+    open override func deleteBackward(_ sender: Any?) {
+        if !hasMarkedText(),
+           let decision = EditorAutoPairing.decisionForDeleteBackward(
+               in: string,
+               selectedRange: selectedRange(),
+               tracker: &autoPairingTracker
+           ) {
+            applyAutoPairingDecision(decision)
+            return
+        }
+        if !hasMarkedText() {
+            let sel = selectedRange()
+            if sel.length > 0 {
+                autoPairingTracker.applyEditShift(at: sel.location, deltaUTF16: -sel.length)
+            } else if sel.location > 0 {
+                autoPairingTracker.applyEditShift(at: sel.location - 1, deltaUTF16: -1)
+            }
+        }
+        super.deleteBackward(sender)
+    }
+
+    private func applyAutoPairingDecision(_ decision: AutoPairingDecision) {
+        isApplyingAutoPairing = true
+        defer { isApplyingAutoPairing = false }
+        switch decision {
+        case let .replaceText(range, replacement, newSelection):
+            guard let storage = textStorage,
+                  shouldChangeText(in: range, replacementString: replacement) else {
+                return
+            }
+            storage.replaceCharacters(in: range, with: replacement)
+            didChangeText()
+            setSelectedRange(newSelection)
+        case let .skipOver(newSelection):
+            setSelectedRange(newSelection)
         }
     }
 
@@ -555,8 +637,35 @@ open class NoteEditorView: NSTextView {
 
         var attributes = typingAttributes
         attributes[.font] = newFont
-        attributes[.foregroundColor] = NSColor.textColor
+        attributes[.foregroundColor] = currentTheme.palette.text
         typingAttributes = attributes
+    }
+
+    /// Applies `theme` to editor colors, caret, selection, layout manager, and live preview without mutating backing Markdown.
+    public func applyTheme(_ theme: AppTheme) {
+        currentTheme = theme
+        let palette = theme.palette
+        livePreviewController.theme = theme
+        (layoutManager as? LivePreviewLayoutManager)?.theme = theme
+
+        textColor = palette.text
+        insertionPointColor = palette.insertionPoint
+        if palette.usesVibrancyBackground {
+            selectedTextAttributes = [.backgroundColor: NSColor.selectedTextBackgroundColor]
+        } else {
+            selectedTextAttributes = [
+                .backgroundColor: palette.selectionBackground,
+                .foregroundColor: palette.text
+            ]
+        }
+
+        var attributes = typingAttributes
+        attributes[.font] = font ?? NSFont.systemFont(ofSize: livePreviewController.baseFontSize)
+        attributes[.foregroundColor] = palette.text
+        typingAttributes = attributes
+
+        requestLivePreviewPassIfAllowed()
+        needsDisplay = true
     }
 
     private func configureEditorDefaults() {

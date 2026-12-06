@@ -94,4 +94,10 @@ public protocol LivePreviewExtension: AnyObject {
         activeRange: NSRange,
         baseFontSize: CGFloat
     )
+
+    func updateTheme(_ theme: AppTheme)
+}
+
+public extension LivePreviewExtension {
+    func updateTheme(_ theme: AppTheme) {}
 }

@@ -38,8 +38,13 @@ public final class JotMathExpressionAttribute: NSObject, @unchecked Sendable {
 @MainActor
 public final class LatexMathLivePreviewExtension: LivePreviewExtension {
     private var hadMathAttributesInLastPass = false
+    private var theme: AppTheme = .system
 
     public init() {}
+
+    public func updateTheme(_ theme: AppTheme) {
+        self.theme = theme
+    }
 
     public func applyAdditionalPreview(
         to textStorage: NSTextStorage,
@@ -73,7 +78,7 @@ public final class LatexMathLivePreviewExtension: LivePreviewExtension {
                 textStorage.addAttributes(
                     [
                         .font: baseFont,
-                        .foregroundColor: NSColor.textColor
+                        .foregroundColor: theme.palette.text
                     ],
                     range: span.fullRange
                 )
@@ -143,7 +148,7 @@ public final class LatexMathLivePreviewExtension: LivePreviewExtension {
         textStorage.addAttributes(
             [
                 .font: monoFont,
-                .foregroundColor: NSColor.textColor,
+                .foregroundColor: theme.palette.text,
                 .backgroundColor: errorTint,
                 .jotCodeBackground: true
             ],
@@ -151,10 +156,10 @@ public final class LatexMathLivePreviewExtension: LivePreviewExtension {
         )
 
         if span.openMarkerRange.length > 0 {
-            textStorage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: span.openMarkerRange)
+            textStorage.addAttribute(.foregroundColor, value: theme.palette.secondaryText, range: span.openMarkerRange)
         }
         if span.closeMarkerRange.length > 0 {
-            textStorage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: span.closeMarkerRange)
+            textStorage.addAttribute(.foregroundColor, value: theme.palette.secondaryText, range: span.closeMarkerRange)
         }
     }
 

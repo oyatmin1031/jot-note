@@ -13,6 +13,8 @@ public final class CapturePanelHeaderView: NSView {
     public let newNoteButton: NSButton
     public let pinButton: NSButton
     private let separatorView: NSBox
+    private var currentTheme: AppTheme = .system
+    private var isCurrentlyPinned = false
 
     public override init(frame frameRect: NSRect) {
         self.titleLabel = NSTextField(labelWithString: "Untitled")
@@ -45,16 +47,30 @@ public final class CapturePanelHeaderView: NSView {
     }
 
     public func setPinned(_ isPinned: Bool) {
+        isCurrentlyPinned = isPinned
+        let palette = currentTheme.palette
         let symbolName = isPinned ? "pin.fill" : "pin"
         pinButton.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: isPinned ? "Unpin Panel" : "Pin Panel")
-        pinButton.contentTintColor = isPinned ? .controlAccentColor : .secondaryLabelColor
+        pinButton.contentTintColor = isPinned ? palette.accent : palette.headerSecondary
         pinButton.toolTip = isPinned ? "Unpin Panel (⇧⌘P)" : "Pin Panel (⇧⌘P)"
         pinButton.setAccessibilityValue(isPinned ? "Pinned" : "Unpinned")
         pinButton.wantsLayer = true
         pinButton.layer?.cornerRadius = 5
         pinButton.layer?.backgroundColor = isPinned
-            ? NSColor.controlAccentColor.withAlphaComponent(0.14).cgColor
+            ? palette.accent.withAlphaComponent(0.14).cgColor
             : NSColor.clear.cgColor
+    }
+
+    public func applyTheme(_ theme: AppTheme) {
+        currentTheme = theme
+        let palette = theme.palette
+        wantsLayer = true
+        layer?.backgroundColor = palette.usesVibrancyBackground ? nil : palette.headerBackground.cgColor
+        titleLabel.textColor = palette.headerTitle
+        statusLabel.textColor = palette.headerSecondary
+        newNoteButton.contentTintColor = palette.headerSecondary
+        separatorView.fillColor = palette.separator
+        setPinned(isCurrentlyPinned)
     }
 
     @objc private func handleNewNote() {
@@ -67,6 +83,7 @@ public final class CapturePanelHeaderView: NSView {
 
     private func configureViews() {
         translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
 
         titleLabel.font = .systemFont(ofSize: 12, weight: .medium)
         titleLabel.textColor = .labelColor
@@ -94,7 +111,9 @@ public final class CapturePanelHeaderView: NSView {
         )
         setPinned(false)
 
-        separatorView.boxType = .separator
+        separatorView.boxType = .custom
+        separatorView.borderWidth = 0
+        separatorView.fillColor = AppTheme.system.palette.separator
         separatorView.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(titleLabel)
@@ -125,7 +144,8 @@ public final class CapturePanelHeaderView: NSView {
 
             separatorView.leadingAnchor.constraint(equalTo: leadingAnchor),
             separatorView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            separatorView.bottomAnchor.constraint(equalTo: bottomAnchor)
+            separatorView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            separatorView.heightAnchor.constraint(equalToConstant: 1)
         ])
 
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

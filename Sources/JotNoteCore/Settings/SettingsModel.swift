@@ -8,10 +8,12 @@ public final class SettingsModel: ObservableObject {
     @Published public private(set) var noteFolderPath: String
     @Published public private(set) var globalShortcut: ShortcutSpec
     @Published public private(set) var isLaunchAtLoginEnabled: Bool
+    @Published public private(set) var theme: AppTheme
     @Published public private(set) var errorMessage: String?
 
     public var onGlobalShortcutChanged: ((ShortcutSpec) -> Void)?
     public var onLaunchAtLoginChanged: ((Bool) -> Void)?
+    public var onThemeChanged: ((AppTheme) -> Void)?
 
     private let preferences: PreferencesStore
     private let folderManager: NoteFolderManager
@@ -41,6 +43,7 @@ public final class SettingsModel: ObservableObject {
         self.noteFolderPath = folderManager.noteFolderURL.path
         self.globalShortcut = preferences.globalShortcut
         self.isLaunchAtLoginEnabled = launchAtLoginService.isEnabled
+        self.theme = preferences.theme
     }
 
     /// Synchronizes published values with the underlying stores.
@@ -48,6 +51,7 @@ public final class SettingsModel: ObservableObject {
         noteFolderPath = folderManager.noteFolderURL.path
         globalShortcut = preferences.globalShortcut
         isLaunchAtLoginEnabled = launchAtLoginService.isEnabled
+        theme = preferences.theme
         errorMessage = nil
     }
 
@@ -116,6 +120,14 @@ public final class SettingsModel: ObservableObject {
     /// Toggles Launch at Login state.
     public func toggleLaunchAtLogin() {
         setLaunchAtLogin(!isLaunchAtLoginEnabled)
+    }
+
+    /// Updates and persists the selected visual theme.
+    public func setTheme(_ newTheme: AppTheme) {
+        preferences.theme = newTheme
+        theme = newTheme
+        errorMessage = nil
+        onThemeChanged?(newTheme)
     }
 
     private static func defaultFolderPicker(initialDirectory: URL) -> URL? {

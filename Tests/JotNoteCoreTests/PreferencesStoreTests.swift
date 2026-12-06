@@ -40,6 +40,7 @@ struct PreferencesStoreTests {
         #expect(store.capturePanelFrame == nil)
         #expect(store.editorFontSize == 15)
         #expect(store.isPinned == false)
+        #expect(store.theme == .system)
 
         let customFrame = CGRect(x: 120, y: 240, width: 600, height: 480)
         let customShortcut = ShortcutSpec(keyCode: UInt32(kVK_ANSI_K), modifiers: UInt32(cmdKey | shiftKey))
@@ -49,6 +50,7 @@ struct PreferencesStoreTests {
         store.capturePanelFrame = customFrame
         store.editorFontSize = 18
         store.isPinned = true
+        store.theme = .catppuccinMocha
 
         #expect(store.globalShortcut == customShortcut)
         #expect(store.noteFolderPath == "/tmp/Notes")
@@ -56,6 +58,7 @@ struct PreferencesStoreTests {
         #expect(store.capturePanelFrame == customFrame)
         #expect(store.editorFontSize == 18)
         #expect(store.isPinned == true)
+        #expect(store.theme == .catppuccinMocha)
     }
 
     @Test("UserDefaultsPreferencesStore persists and reloads all settings")
@@ -80,6 +83,7 @@ struct PreferencesStoreTests {
         writer.capturePanelFrame = frame
         writer.editorFontSize = 17
         writer.isPinned = true
+        writer.theme = .flexokiLight
 
         let reader = UserDefaultsPreferencesStore(defaults: defaults)
         #expect(reader.globalShortcut == customShortcut)
@@ -88,6 +92,7 @@ struct PreferencesStoreTests {
         #expect(reader.capturePanelFrame == frame)
         #expect(reader.editorFontSize == 17)
         #expect(reader.isPinned == true)
+        #expect(reader.theme == .flexokiLight)
 
         reader.noteFolderPath = nil
         reader.activeNotePath = nil

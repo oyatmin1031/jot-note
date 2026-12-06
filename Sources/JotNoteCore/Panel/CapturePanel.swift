@@ -15,6 +15,8 @@ public final class CapturePanel: NSPanel {
     public let headerView: CapturePanelHeaderView
     public let editorScrollView: NSScrollView
     public let editorView: NoteEditorView
+    private let effectView = NSVisualEffectView()
+    private let solidBackgroundView = NSView()
 
     public init(
         contentRect: NSRect,
@@ -108,28 +110,54 @@ public final class CapturePanel: NSPanel {
         }
     }
 
+    public func applyTheme(_ theme: AppTheme) {
+        let palette = theme.palette
+        appearance = theme.preferredAppearance
+        backgroundColor = palette.windowBackground
+
+        if palette.usesVibrancyBackground {
+            effectView.isHidden = false
+            solidBackgroundView.layer?.backgroundColor = nil
+        } else {
+            effectView.isHidden = true
+            solidBackgroundView.wantsLayer = true
+            solidBackgroundView.layer?.backgroundColor = palette.windowBackground.cgColor
+        }
+
+        headerView.applyTheme(theme)
+        editorView.applyTheme(theme)
+    }
+
     private func configureContentLayout() {
-        let effectView = NSVisualEffectView()
+        solidBackgroundView.wantsLayer = true
+        solidBackgroundView.translatesAutoresizingMaskIntoConstraints = false
+
         effectView.material = .windowBackground
         effectView.blendingMode = .behindWindow
         effectView.state = .followsWindowActiveState
         effectView.translatesAutoresizingMaskIntoConstraints = false
 
         editorScrollView.translatesAutoresizingMaskIntoConstraints = false
-        effectView.addSubview(headerView)
-        effectView.addSubview(editorScrollView)
+        solidBackgroundView.addSubview(effectView)
+        solidBackgroundView.addSubview(headerView)
+        solidBackgroundView.addSubview(editorScrollView)
 
-        contentView = effectView
+        contentView = solidBackgroundView
 
         NSLayoutConstraint.activate([
-            headerView.topAnchor.constraint(equalTo: effectView.topAnchor),
-            headerView.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
-            headerView.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
+            effectView.topAnchor.constraint(equalTo: solidBackgroundView.topAnchor),
+            effectView.leadingAnchor.constraint(equalTo: solidBackgroundView.leadingAnchor),
+            effectView.trailingAnchor.constraint(equalTo: solidBackgroundView.trailingAnchor),
+            effectView.bottomAnchor.constraint(equalTo: solidBackgroundView.bottomAnchor),
+
+            headerView.topAnchor.constraint(equalTo: solidBackgroundView.topAnchor),
+            headerView.leadingAnchor.constraint(equalTo: solidBackgroundView.leadingAnchor),
+            headerView.trailingAnchor.constraint(equalTo: solidBackgroundView.trailingAnchor),
 
             editorScrollView.topAnchor.constraint(equalTo: headerView.bottomAnchor),
-            editorScrollView.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
-            editorScrollView.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
-            editorScrollView.bottomAnchor.constraint(equalTo: effectView.bottomAnchor)
+            editorScrollView.leadingAnchor.constraint(equalTo: solidBackgroundView.leadingAnchor),
+            editorScrollView.trailingAnchor.constraint(equalTo: solidBackgroundView.trailingAnchor),
+            editorScrollView.bottomAnchor.constraint(equalTo: solidBackgroundView.bottomAnchor)
         ])
     }
 }

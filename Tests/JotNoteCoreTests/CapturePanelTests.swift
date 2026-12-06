@@ -164,11 +164,13 @@ struct CapturePanelTests {
             newNoteCount += 1
         }
 
-        controller.headerView.newNoteButton.performClick(nil)
+        let newNoteButton = controller.headerView.newNoteButton
+        #expect(newNoteButton.sendAction(newNoteButton.action, to: newNoteButton.target))
         #expect(newNoteCount == 1)
 
         #expect(controller.isPinned == false)
-        controller.headerView.pinButton.performClick(nil)
+        let pinButton = controller.headerView.pinButton
+        #expect(pinButton.sendAction(pinButton.action, to: pinButton.target))
         #expect(controller.isPinned)
         #expect(prefs.isPinned)
     }
