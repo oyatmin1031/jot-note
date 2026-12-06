@@ -46,7 +46,7 @@ struct NoteFilenameAndSyncTests {
         )
 
         // Blank or punctuation-only first lines fall back to Untitled YYYY-MM-DD HH-mm-ss.
-        for blankOrPunctuation in ["", "   \t  ", "\nSecond line", "---", "### ", "- [ ] ", "!@#$%^&*()"] {
+        for blankOrPunctuation in ["", "   \t  ", "\n\n", "---", "### ", "- [ ] ", "!@#$%^&*()"] {
             #expect(
                 NoteFilenameDeriver.deriveBaseName(from: blankOrPunctuation, fallbackDate: fixedDate)
                     == expectedFallbackBaseName
@@ -164,7 +164,7 @@ struct NoteFilenameAndSyncTests {
         var currentTime = fixedDate
         var composingIME = false
 
-        let controller = ActiveNoteController(
+        let controller = NoteController(
             preferences: preferences,
             folderManager: folderManager,
             autosaveScheduler: autosaveScheduler,
@@ -172,7 +172,7 @@ struct NoteFilenameAndSyncTests {
             isComposingIME: { composingIME },
             now: { currentTime }
         )
-        try controller.restoreActiveNote()
+        try controller.restore()
 
         let panelController = CapturePanelController(
             preferences: preferences,
@@ -185,20 +185,20 @@ struct NoteFilenameAndSyncTests {
 
         // 1. First edit creates derived file on autosave and updates live header title.
         controller.editorTextDidChange("# 회의 메모\n첫 번째 안건")
-        #expect(panelController.headerView.titleLabel.stringValue == "회의 메모.md")
+        #expect(panelController.headerView.displayedTitle == "회의 메모")
         autosaveScheduler.firePending()
-        let initialURL = try #require(controller.activeNoteURL)
+        let initialURL = try #require(controller.noteURL)
         #expect(initialURL.lastPathComponent == "회의 메모.md")
         #expect(FileManager.default.fileExists(atPath: initialURL.path))
 
         // 2. Editing first line while IME composition is active updates live title but NEVER renames while composing.
         composingIME = true
         controller.editorTextDidChange("# 회의 록\n첫 번째 안건")
-        #expect(panelController.headerView.titleLabel.stringValue == "회의 록.md")
-        #expect(renameScheduler.lastScheduledDelay == ActiveNoteController.defaultRenameDelay)
+        #expect(panelController.headerView.displayedTitle == "회의 록")
+        #expect(renameScheduler.lastScheduledDelay == NoteController.defaultRenameDelay)
         autosaveScheduler.firePending()
         renameScheduler.firePending()
-        #expect(controller.activeNoteURL?.lastPathComponent == "회의 메모.md")
+        #expect(controller.noteURL?.lastPathComponent == "회의 메모.md")
         #expect(FileManager.default.fileExists(atPath: initialURL.path))
 
         // 3. Ending IME composition schedules/allows rename after 400ms debounce.
@@ -206,7 +206,7 @@ struct NoteFilenameAndSyncTests {
         controller.imeCompositionDidEnd()
         #expect(renameScheduler.hasPendingAction)
         renameScheduler.firePending()
-        let renamedURL = try #require(controller.activeNoteURL)
+        let renamedURL = try #require(controller.noteURL)
         #expect(renamedURL.lastPathComponent == "회의 록.md")
         #expect(FileManager.default.fileExists(atPath: renamedURL.path))
         #expect(FileManager.default.fileExists(atPath: initialURL.path) == false)
@@ -217,27 +217,27 @@ struct NoteFilenameAndSyncTests {
         #expect(renameScheduler.hasPendingAction)
         controller.handlePanelWillHide()
         #expect(renameScheduler.hasPendingAction == false)
-        #expect(controller.activeNoteURL?.lastPathComponent == "Hide Flushed Title.md")
+        #expect(controller.noteURL?.lastPathComponent == "Hide Flushed Title.md")
         #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("Hide Flushed Title.md").path))
 
         // 5. New Note flushes pending rename immediately and resets for next Note.
         controller.editorTextDidChange("# NewNote Flushed")
         controller.startNewNote()
         #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("NewNote Flushed.md").path))
-        #expect(controller.activeNoteURL == nil)
-        #expect(panelController.headerView.titleLabel.stringValue == "Untitled")
+        #expect(controller.noteURL == nil)
+        #expect(panelController.headerView.displayedTitle == "Untitled")
 
-        // 6. Blank first line keeps stable creation timestamp across subsequent line-2 edits and flushes on quit.
-        controller.editorTextDidChange("\nLine two at t0")
+        // 6. A Note with no meaningful line (code only) keeps stable creation timestamp across subsequent line-2 edits and flushes on quit.
+        controller.editorTextDidChange("```\nLine two at t0")
         autosaveScheduler.firePending()
-        let fallbackURL = try #require(controller.activeNoteURL)
+        let fallbackURL = try #require(controller.noteURL)
         #expect(fallbackURL.lastPathComponent == "\(expectedFallbackBaseName).md")
 
         currentTime = fixedDate.addingTimeInterval(45)
-        controller.editorTextDidChange("\nLine two at t+45s")
+        controller.editorTextDidChange("```\nLine two at t+45s")
         autosaveScheduler.firePending()
         renameScheduler.firePending()
-        #expect(controller.activeNoteURL?.lastPathComponent == "\(expectedFallbackBaseName).md")
+        #expect(controller.noteURL?.lastPathComponent == "\(expectedFallbackBaseName).md")
 
         // Changing first line before quit and terminating flushes rename immediately.
         controller.editorTextDidChange("# Quit Flushed Title\nLine two at t+45s")
@@ -251,7 +251,7 @@ struct NoteFilenameAndSyncTests {
         panelController.editorView.string = "Initial Title"
         panelController.editorView.didChangeText()
         autosaveScheduler.firePending()
-        #expect(controller.activeNoteURL?.lastPathComponent == "Initial Title.md")
+        #expect(controller.noteURL?.lastPathComponent == "Initial Title.md")
 
         panelController.editorView.setMarkedText(
             "한",
@@ -260,14 +260,14 @@ struct NoteFilenameAndSyncTests {
         )
         panelController.editorView.didChangeText()
         renameScheduler.firePending()
-        #expect(controller.activeNoteURL?.lastPathComponent == "Initial Title.md")
+        #expect(controller.noteURL?.lastPathComponent == "Initial Title.md")
 
         panelController.editorView.unmarkText()
         panelController.editorView.string = "Final Korean Title"
         panelController.editorView.didChangeText()
         renameScheduler.firePending()
-        #expect(controller.activeNoteURL?.lastPathComponent == "Final Korean Title.md")
-        #expect(panelController.headerView.titleLabel.stringValue == "Final Korean Title.md")
+        #expect(controller.noteURL?.lastPathComponent == "Final Korean Title.md")
+        #expect(panelController.headerView.displayedTitle == "Final Korean Title")
 
         panelController.hide(restorePreviousApp: false)
         panelController.panel.delegate = nil
@@ -285,14 +285,14 @@ struct NoteFilenameAndSyncTests {
         let autosaveScheduler = ManualDebounceScheduler()
         let renameScheduler = ManualDebounceScheduler()
 
-        let controller = ActiveNoteController(
+        let controller = NoteController(
             preferences: preferences,
             folderManager: folderManager,
             autosaveScheduler: autosaveScheduler,
             renameScheduler: renameScheduler,
             now: { fixedDate }
         )
-        try controller.restoreActiveNote()
+        try controller.restore()
 
         let panelController = CapturePanelController(
             preferences: preferences,
@@ -307,7 +307,7 @@ struct NoteFilenameAndSyncTests {
         panelController.editorView.string = "Initial Title"
         panelController.editorView.didChangeText()
         autosaveScheduler.firePending()
-        #expect(controller.activeNoteURL?.lastPathComponent == "Initial Title.md")
+        #expect(controller.noteURL?.lastPathComponent == "Initial Title.md")
 
         // Edit first line while IME composition is active -> rename is deferred.
         panelController.editorView.setMarkedText(
@@ -318,7 +318,7 @@ struct NoteFilenameAndSyncTests {
         panelController.editorView.didChangeText()
         autosaveScheduler.firePending()
         renameScheduler.firePending()
-        #expect(controller.activeNoteURL?.lastPathComponent == "Initial Title.md")
+        #expect(controller.noteURL?.lastPathComponent == "Initial Title.md")
 
         // Commit IME composition via unmarkText() without further text edits -> schedules and completes rename.
         panelController.editorView.unmarkText()
@@ -326,7 +326,7 @@ struct NoteFilenameAndSyncTests {
         #expect(renameScheduler.hasPendingAction)
         renameScheduler.firePending()
 
-        #expect(controller.activeNoteURL?.lastPathComponent == "한글 제목.md")
+        #expect(controller.noteURL?.lastPathComponent == "한글 제목.md")
         #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("한글 제목.md").path))
         #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("Initial Title.md").path) == false)
 
@@ -348,8 +348,8 @@ struct NoteFilenameAndSyncTests {
         let renameScheduler = ManualDebounceScheduler()
         var composingIME = true
 
-        // 1. Direct ActiveNoteController.flush() while isComposingIME() is true (new note and existing note).
-        let directController = ActiveNoteController(
+        // 1. Direct NoteController.flush() while isComposingIME() is true (new note and existing note).
+        let directController = NoteController(
             preferences: preferences,
             folderManager: folderManager,
             autosaveScheduler: autosaveScheduler,
@@ -357,28 +357,28 @@ struct NoteFilenameAndSyncTests {
             isComposingIME: { composingIME },
             now: { fixedDate }
         )
-        try directController.restoreActiveNote()
+        try directController.restore()
 
         directController.editorTextDidChange("# Direct Flush IME")
         directController.flush()
-        #expect(directController.activeNoteURL?.lastPathComponent == "Direct Flush IME.md")
+        #expect(directController.noteURL?.lastPathComponent == "Direct Flush IME.md")
         #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("Direct Flush IME.md").path))
 
         directController.editorTextDidChange("# Direct Renamed IME")
         directController.flush()
-        #expect(directController.activeNoteURL?.lastPathComponent == "Direct Renamed IME.md")
+        #expect(directController.noteURL?.lastPathComponent == "Direct Renamed IME.md")
         #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("Direct Renamed IME.md").path))
 
         // 2. CapturePanelController.hide(), New Note, and flushBeforeTermination() while editorView.hasMarkedText() is true.
         composingIME = false
-        let controller = ActiveNoteController(
+        let controller = NoteController(
             preferences: preferences,
             folderManager: folderManager,
             autosaveScheduler: autosaveScheduler,
             renameScheduler: renameScheduler,
             now: { fixedDate }
         )
-        try controller.restoreActiveNote()
+        try controller.restore()
         controller.startNewNote()
 
         let panelController = CapturePanelController(
@@ -395,7 +395,7 @@ struct NoteFilenameAndSyncTests {
         panelController.editorView.string = "Before Hide"
         panelController.editorView.didChangeText()
         autosaveScheduler.firePending()
-        #expect(controller.activeNoteURL?.lastPathComponent == "Before Hide.md")
+        #expect(controller.noteURL?.lastPathComponent == "Before Hide.md")
 
         panelController.editorView.setMarkedText(
             "하",
@@ -407,7 +407,7 @@ struct NoteFilenameAndSyncTests {
 
         panelController.hide(restorePreviousApp: false)
         #expect(panelController.editorView.hasMarkedText() == false)
-        #expect(controller.activeNoteURL?.lastPathComponent == "Before Hide하.md")
+        #expect(controller.noteURL?.lastPathComponent == "Before Hide하.md")
         #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("Before Hide하.md").path))
 
         // 2b. New Note while marked text is active (keeps editorView focused)
@@ -424,7 +424,7 @@ struct NoteFilenameAndSyncTests {
         #expect(newNoteButton.sendAction(newNoteButton.action, to: newNoteButton.target))
         #expect(panelController.editorView.hasMarkedText() == false)
         #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("글.md").path))
-        #expect(controller.activeNoteURL == nil)
+        #expect(controller.noteURL == nil)
         #expect(panelController.panel.firstResponder === panelController.editorView)
 
         // 2c. Termination flush while marked text is active
@@ -438,7 +438,7 @@ struct NoteFilenameAndSyncTests {
 
         panelController.flushBeforeTermination()
         #expect(panelController.editorView.hasMarkedText() == false)
-        #expect(controller.activeNoteURL?.lastPathComponent == "종료.md")
+        #expect(controller.noteURL?.lastPathComponent == "종료.md")
         #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("종료.md").path))
 
         panelController.hide(restorePreviousApp: false)
@@ -458,7 +458,7 @@ struct NoteFilenameAndSyncTests {
         let renameScheduler = ManualDebounceScheduler()
         var composingIME = false
 
-        let controller = ActiveNoteController(
+        let controller = NoteController(
             preferences: preferences,
             folderManager: folderManager,
             autosaveScheduler: autosaveScheduler,
@@ -466,7 +466,7 @@ struct NoteFilenameAndSyncTests {
             isComposingIME: { composingIME },
             now: { fixedDate }
         )
-        try controller.restoreActiveNote()
+        try controller.restore()
 
         let panelController = CapturePanelController(
             preferences: preferences,
@@ -484,10 +484,10 @@ struct NoteFilenameAndSyncTests {
             previousReloadHandler?(reloaded)
         }
 
-        // Save initial note -> real ActiveNoteFileWatcher should NOT self-reload on Jot Note's own write.
+        // Save initial note -> real NoteFileWatcher should NOT self-reload on Jot Note's own write.
         controller.editorTextDidChange("# Sync Note\nInitial line")
         autosaveScheduler.firePending()
-        let noteURL = try #require(controller.activeNoteURL)
+        let noteURL = try #require(controller.noteURL)
         #expect(noteURL.lastPathComponent == "Sync Note.md")
         #expect(reloadCount == 0)
 
@@ -495,7 +495,7 @@ struct NoteFilenameAndSyncTests {
         try await Task.sleep(nanoseconds: 120_000_000)
         #expect(reloadCount == 0)
 
-        // External atomic edit while idle -> reloads automatically via real ActiveNoteFileWatcher into editorView!
+        // External atomic edit while idle -> reloads automatically via real NoteFileWatcher into editorView!
         try "# Sync Note\nEdited in Obsidian".write(to: noteURL, atomically: true, encoding: .utf8)
         for _ in 0..<25 where controller.text != "# Sync Note\nEdited in Obsidian" {
             try await Task.sleep(nanoseconds: 25_000_000)
@@ -529,12 +529,12 @@ struct NoteFilenameAndSyncTests {
         controller.checkExternalFileChanges()
         #expect(controller.text == "# Sync Note\nDuring IME")
         #expect(panelController.editorView.string == "# Sync Note\nDuring IME")
-        #expect(controller.activeNoteURL == nil)
+        #expect(controller.noteURL == nil)
         #expect(preferences.activeNotePath == nil)
 
         controller.editorTextDidChange("# Sync Note\nDuring IME\nRecovered edit")
         autosaveScheduler.firePending()
-        let recreatedURL = try #require(controller.activeNoteURL)
+        let recreatedURL = try #require(controller.noteURL)
         #expect(recreatedURL.lastPathComponent == "Sync Note.md")
         #expect(try String(contentsOf: recreatedURL, encoding: .utf8) == "# Sync Note\nDuring IME\nRecovered edit")
 

@@ -68,16 +68,16 @@ struct NotePersistenceTests {
         let scheduler = ManualDebounceScheduler()
         let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
 
-        let controller = ActiveNoteController(
+        let controller = NoteController(
             preferences: preferences,
             folderManager: folderManager,
             autosaveScheduler: scheduler,
             now: { fixedDate }
         )
 
-        try controller.restoreActiveNote()
+        try controller.restore()
         #expect(FileManager.default.fileExists(atPath: folderURL.path))
-        #expect(controller.activeNoteURL == nil)
+        #expect(controller.noteURL == nil)
         #expect(controller.text == "")
         #expect(controller.saveStatus == .idle)
         #expect(try markdownFiles(in: folderURL).isEmpty)
@@ -90,7 +90,7 @@ struct NotePersistenceTests {
         // Typing first character marks Saving… and schedules debounce without writing yet.
         controller.editorTextDidChange("# Quick thought")
         #expect(controller.saveStatus == .saving)
-        #expect(controller.activeNoteURL == nil)
+        #expect(controller.noteURL == nil)
         #expect(scheduler.hasPendingAction)
         #expect(try markdownFiles(in: folderURL).isEmpty)
 
@@ -99,7 +99,7 @@ struct NotePersistenceTests {
         let files = try markdownFiles(in: folderURL)
         #expect(files.count == 1)
         let savedURL = files[0]
-        #expect(controller.activeNoteURL?.standardizedFileURL == savedURL.standardizedFileURL)
+        #expect(controller.noteURL?.standardizedFileURL == savedURL.standardizedFileURL)
         #expect(preferences.activeNotePath == savedURL.standardizedFileURL.path)
         #expect(controller.saveStatus == .saved)
         #expect(try String(contentsOf: savedURL, encoding: .utf8) == "# Quick thought")
@@ -116,17 +116,17 @@ struct NotePersistenceTests {
         let scheduler = ManualDebounceScheduler()
         let fixedDate = Date(timeIntervalSince1970: 1_700_000_100)
 
-        let controller = ActiveNoteController(
+        let controller = NoteController(
             preferences: preferences,
             folderManager: folderManager,
             autosaveScheduler: scheduler,
             now: { fixedDate }
         )
-        try controller.restoreActiveNote()
+        try controller.restore()
 
         controller.editorTextDidChange("First line")
         scheduler.firePending()
-        let originalURL = try #require(controller.activeNoteURL)
+        let originalURL = try #require(controller.noteURL)
 
         // Rapid subsequent edits before debounce fires.
         controller.editorTextDidChange("First line\nSecond")
@@ -138,32 +138,32 @@ struct NotePersistenceTests {
         controller.handlePanelWillHide()
         #expect(scheduler.hasPendingAction == false)
         #expect(controller.saveStatus == .saved)
-        #expect(controller.activeNoteURL == originalURL)
+        #expect(controller.noteURL == originalURL)
         #expect(controller.text == "First line\nSecond line")
         #expect(try markdownFiles(in: folderURL).count == 1)
         #expect(try String(contentsOf: originalURL, encoding: .utf8) == "First line\nSecond line")
 
         // Relaunching with a new controller restores the same Active Note.
-        let relaunched = ActiveNoteController(
+        let relaunched = NoteController(
             preferences: preferences,
             folderManager: NoteFolderManager(preferences: preferences, defaultFolderURL: folderURL),
             autosaveScheduler: ManualDebounceScheduler(),
             now: { fixedDate.addingTimeInterval(60) }
         )
-        try relaunched.restoreActiveNote()
-        #expect(relaunched.activeNoteURL?.standardizedFileURL == originalURL.standardizedFileURL)
+        try relaunched.restore()
+        #expect(relaunched.noteURL?.standardizedFileURL == originalURL.standardizedFileURL)
         #expect(relaunched.text == "First line\nSecond line")
         #expect(relaunched.saveStatus == .saved)
 
         // If the file is deleted externally before relaunch, a fresh empty Note starts.
         try FileManager.default.removeItem(at: originalURL)
-        let afterDeletion = ActiveNoteController(
+        let afterDeletion = NoteController(
             preferences: preferences,
             folderManager: NoteFolderManager(preferences: preferences, defaultFolderURL: folderURL),
             autosaveScheduler: ManualDebounceScheduler()
         )
-        try afterDeletion.restoreActiveNote()
-        #expect(afterDeletion.activeNoteURL == nil)
+        try afterDeletion.restore()
+        #expect(afterDeletion.noteURL == nil)
         #expect(afterDeletion.text == "")
         #expect(afterDeletion.saveStatus == .idle)
         #expect(preferences.activeNotePath == nil)
@@ -180,21 +180,21 @@ struct NotePersistenceTests {
         let scheduler = ManualDebounceScheduler()
         let fixedDate = Date(timeIntervalSince1970: 1_700_000_200)
 
-        let controller = ActiveNoteController(
+        let controller = NoteController(
             preferences: preferences,
             folderManager: folderManager,
             autosaveScheduler: scheduler,
             now: { fixedDate }
         )
-        try controller.restoreActiveNote()
+        try controller.restore()
 
         // Edit first Note without firing debounce yet, then immediately start a New Note.
-        controller.editorTextDidChange("\nFirst note body")
+        controller.editorTextDidChange("```\nFirst note body")
         #expect(scheduler.hasPendingAction)
 
         controller.startNewNote()
         #expect(scheduler.hasPendingAction == false)
-        #expect(controller.activeNoteURL == nil)
+        #expect(controller.noteURL == nil)
         #expect(controller.text == "")
         #expect(controller.saveStatus == .idle)
         #expect(preferences.activeNotePath == nil)
@@ -202,18 +202,18 @@ struct NotePersistenceTests {
         var files = try markdownFiles(in: folderURL)
         #expect(files.count == 1)
         let firstURL = files[0]
-        #expect(try String(contentsOf: firstURL, encoding: .utf8) == "\nFirst note body")
+        #expect(try String(contentsOf: firstURL, encoding: .utf8) == "```\nFirst note body")
 
         // Type second Note in the same timestamp second -> resolves filename collision without overwriting first Note.
-        controller.editorTextDidChange("\nSecond note body")
+        controller.editorTextDidChange("```\nSecond note body")
         scheduler.firePending()
 
         files = try markdownFiles(in: folderURL)
         #expect(files.count == 2)
-        let secondURL = try #require(controller.activeNoteURL)
+        let secondURL = try #require(controller.noteURL)
         #expect(secondURL.lastPathComponent.hasSuffix(" 2.md"))
-        #expect(try String(contentsOf: firstURL, encoding: .utf8) == "\nFirst note body")
-        #expect(try String(contentsOf: secondURL, encoding: .utf8) == "\nSecond note body")
+        #expect(try String(contentsOf: firstURL, encoding: .utf8) == "```\nFirst note body")
+        #expect(try String(contentsOf: secondURL, encoding: .utf8) == "```\nSecond note body")
     }
 
     @Test("Clearing all text from an Active Note and starting a new Note or quitting deletes the empty .md file")
@@ -226,17 +226,17 @@ struct NotePersistenceTests {
         let folderManager = NoteFolderManager(preferences: preferences, defaultFolderURL: folderURL)
         let scheduler = ManualDebounceScheduler()
 
-        let controller = ActiveNoteController(
+        let controller = NoteController(
             preferences: preferences,
             folderManager: folderManager,
             autosaveScheduler: scheduler
         )
-        try controller.restoreActiveNote()
+        try controller.restore()
 
         // Case 1: Clear all text then startNewNote()
         controller.editorTextDidChange("Temporary content")
         scheduler.firePending()
-        let firstFile = try #require(controller.activeNoteURL)
+        let firstFile = try #require(controller.noteURL)
         #expect(FileManager.default.fileExists(atPath: firstFile.path))
 
         controller.editorTextDidChange("")
@@ -248,7 +248,7 @@ struct NotePersistenceTests {
         // Case 2: Clear all text, let debounce fire, then quit (handleApplicationWillTerminate)
         controller.editorTextDidChange("Another note")
         scheduler.firePending()
-        let secondFile = try #require(controller.activeNoteURL)
+        let secondFile = try #require(controller.noteURL)
         #expect(FileManager.default.fileExists(atPath: secondFile.path))
 
         controller.editorTextDidChange("")
@@ -277,19 +277,19 @@ struct NotePersistenceTests {
             noteFolderPath: folderB.path,
             activeNotePath: outsideNote.path
         )
-        let controller = ActiveNoteController(
+        let controller = NoteController(
             preferences: preferences,
             folderManager: NoteFolderManager(preferences: preferences, defaultFolderURL: folderB),
             autosaveScheduler: ManualDebounceScheduler()
         )
-        try controller.restoreActiveNote()
+        try controller.restore()
 
-        #expect(controller.activeNoteURL == nil)
+        #expect(controller.noteURL == nil)
         #expect(controller.text == "")
         #expect(preferences.activeNotePath == nil)
     }
 
-    @Test("CapturePanelController wires ActiveNoteController into editor typing, header status, hide flush, and New Note")
+    @Test("CapturePanelController wires NoteController into editor typing, header status, hide flush, and New Note")
     func capturePanelIntegrationWithActiveNoteController() throws {
         let tempRoot = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: tempRoot) }
@@ -298,12 +298,12 @@ struct NotePersistenceTests {
         let preferences = InMemoryPreferencesStore(noteFolderPath: folderURL.path)
         let folderManager = NoteFolderManager(preferences: preferences, defaultFolderURL: folderURL)
         let scheduler = ManualDebounceScheduler()
-        let activeNote = ActiveNoteController(
+        let activeNote = NoteController(
             preferences: preferences,
             folderManager: folderManager,
             autosaveScheduler: scheduler
         )
-        try activeNote.restoreActiveNote()
+        try activeNote.restore()
 
         let panelController = CapturePanelController(
             preferences: preferences,
@@ -314,7 +314,7 @@ struct NotePersistenceTests {
             activeNoteController: activeNote
         )
 
-        #expect(panelController.headerView.titleLabel.stringValue == "Untitled")
+        #expect(panelController.headerView.displayedTitle == "Untitled")
         #expect(panelController.headerView.statusLabel.stringValue == "")
 
         panelController.show()
@@ -325,9 +325,9 @@ struct NotePersistenceTests {
         #expect(scheduler.hasPendingAction)
 
         scheduler.firePending()
-        let savedURL = try #require(activeNote.activeNoteURL)
+        let savedURL = try #require(activeNote.noteURL)
         #expect(panelController.headerView.statusLabel.stringValue == "Saved")
-        #expect(panelController.headerView.titleLabel.stringValue == savedURL.lastPathComponent)
+        #expect(panelController.headerView.displayedTitle == savedURL.deletingPathExtension().lastPathComponent)
 
         // Edit again and hide panel -> flushes immediately and keeps text loaded on reopen.
         panelController.editorView.string = "# Meeting Notes\n- action item"
@@ -345,9 +345,9 @@ struct NotePersistenceTests {
         let newNoteButton = panelController.headerView.newNoteButton
         _ = newNoteButton.sendAction(newNoteButton.action, to: newNoteButton.target)
         #expect(panelController.editorView.string == "")
-        #expect(panelController.headerView.titleLabel.stringValue == "Untitled")
+        #expect(panelController.headerView.displayedTitle == "Untitled")
         #expect(panelController.headerView.statusLabel.stringValue == "")
-        #expect(activeNote.activeNoteURL == nil)
+        #expect(activeNote.noteURL == nil)
         #expect(try String(contentsOf: savedURL, encoding: .utf8) == "# Meeting Notes\n- action item")
         panelController.hide(restorePreviousApp: false)
         panelController.panel.delegate = nil
@@ -369,12 +369,12 @@ struct NotePersistenceTests {
             activeNotePath: savedURL.path
         )
         let folderManager = NoteFolderManager(preferences: preferences, defaultFolderURL: folderURL)
-        let restoredActiveNote = ActiveNoteController(
+        let restoredActiveNote = NoteController(
             preferences: preferences,
             folderManager: folderManager,
             autosaveScheduler: ManualDebounceScheduler()
         )
-        try restoredActiveNote.restoreActiveNote()
+        try restoredActiveNote.restore()
         let restoredPanelController = CapturePanelController(
             preferences: preferences,
             workspaceFocus: StubWorkspaceFocusAdapter(),
@@ -384,7 +384,7 @@ struct NotePersistenceTests {
             activeNoteController: restoredActiveNote
         )
         #expect(restoredPanelController.editorView.string == "# Meeting Notes\n- action item")
-        #expect(restoredPanelController.headerView.titleLabel.stringValue == "Restored.md")
+        #expect(restoredPanelController.headerView.displayedTitle == "Restored")
         #expect(restoredPanelController.headerView.statusLabel.stringValue == "Saved")
         restoredPanelController.panel.delegate = nil
         restoredPanelController.panel.close()
@@ -437,17 +437,17 @@ struct NotePersistenceTests {
         let preferences = InMemoryPreferencesStore(noteFolderPath: folderA.path)
         let folderManager = NoteFolderManager(preferences: preferences, defaultFolderURL: folderA)
         let scheduler = ManualDebounceScheduler()
-        let controller = ActiveNoteController(
+        let controller = NoteController(
             preferences: preferences,
             folderManager: folderManager,
             autosaveScheduler: scheduler
         )
-        try controller.restoreActiveNote()
+        try controller.restore()
 
         // Create and edit an Active Note in folderA with a pending unsaved edit
         controller.editorTextDidChange("Old note line 1")
         scheduler.firePending()
-        let oldNoteURL = try #require(controller.activeNoteURL)
+        let oldNoteURL = try #require(controller.noteURL)
         controller.editorTextDidChange("Old note line 1\nPending line 2")
         #expect(scheduler.hasPendingAction)
 
@@ -464,7 +464,7 @@ struct NotePersistenceTests {
         #expect(FileManager.default.fileExists(atPath: folderB.path))
         #expect(preferences.noteFolderPath == folderB.standardizedFileURL.path)
         #expect(preferences.activeNotePath == nil)
-        #expect(controller.activeNoteURL == nil)
+        #expect(controller.noteURL == nil)
         #expect(controller.text == "")
         #expect(controller.saveStatus == .idle)
         #expect(reloadedTexts == [""])
@@ -473,7 +473,7 @@ struct NotePersistenceTests {
         // Typing after switch creates new Note in folderB, leaving folderA untouched
         controller.editorTextDidChange("New folder note")
         scheduler.firePending()
-        let newNoteURL = try #require(controller.activeNoteURL)
+        let newNoteURL = try #require(controller.noteURL)
         #expect(newNoteURL.deletingLastPathComponent().standardizedFileURL == folderB.standardizedFileURL)
         #expect(try markdownFiles(in: folderA).count == 1)
         #expect(try markdownFiles(in: folderB).count == 1)

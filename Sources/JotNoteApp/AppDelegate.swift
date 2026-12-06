@@ -5,8 +5,9 @@ import JotNoteCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let preferences: PreferencesStore
     private let folderManager: NoteFolderManager
-    private let activeNoteController: ActiveNoteController
+    private let activeNoteController: NoteController
     private let panelController: CapturePanelController
+    private let noteWindowManager: NoteWindowManager
     private let hotkeyManager: GlobalHotkeyManager
     private let launchAtLoginService: LaunchAtLoginService
     private let settingsModel: SettingsModel
@@ -17,7 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     override init() {
         let preferences = UserDefaultsPreferencesStore()
         let folderManager = NoteFolderManager(preferences: preferences)
-        let activeNoteController = ActiveNoteController(
+        let activeNoteController = NoteController(
             preferences: preferences,
             folderManager: folderManager
         )
@@ -25,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             preferences: preferences,
             activeNoteController: activeNoteController
         )
+        let noteWindowManager = NoteWindowManager(preferences: preferences, folderManager: folderManager)
         let launchAtLoginService = SystemLaunchAtLoginService()
         let hotkeyManager = GlobalHotkeyManager { [weak panelController] in
             Task { @MainActor in
@@ -43,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.folderManager = folderManager
         self.activeNoteController = activeNoteController
         self.panelController = panelController
+        self.noteWindowManager = noteWindowManager
         self.launchAtLoginService = launchAtLoginService
         self.hotkeyManager = hotkeyManager
         self.settingsModel = settingsModel
@@ -51,14 +54,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        try? activeNoteController.restoreActiveNote()
+        try? activeNoteController.restore()
         installMainMenuForTextEditing()
         wirePanelCallbacks()
+        wireNoteWindowCallbacks()
         setupStatusItem()
+        noteWindowManager.restoreWindows()
         hotkeyManager.register(preferences.globalShortcut)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        noteWindowManager.flushForTermination()
         panelController.flushBeforeTermination()
         hotkeyManager.unregister()
     }
@@ -72,10 +78,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         settingsModel.onThemeChanged = { [weak self] theme in
             self?.panelController.applyTheme(theme)
+            self?.noteWindowManager.applyTheme(theme)
         }
         settingsModel.onEditorFontsChanged = { [weak self] fonts in
             self?.panelController.applyEditorFonts(fonts)
+            self?.noteWindowManager.applyEditorFonts(fonts)
         }
+        settingsModel.onNoteFolderWillChange = { [weak self] in
+            self?.noteWindowManager.closeAll()
+        }
+        panelController.onEditorFontSizeChanged = { [weak self] size in
+            self?.noteWindowManager.applyEditorFontSize(size)
+        }
+        panelController.onNewNoteWindowRequested = { [weak self] in
+            self?.noteWindowManager.newNoteWindow()
+        }
+        panelController.onOpenNoteRequested = { [weak self] in
+            self?.noteWindowManager.presentOpenPanel()
+        }
+        panelController.onDetachRequested = { [weak self] in
+            guard let self else { return }
+            self.panelController.editorView.commitMarkedTextIfNeeded()
+            self.noteWindowManager.detach(activeNoteController: self.activeNoteController)
+        }
+    }
+
+    private func wireNoteWindowCallbacks() {
+        noteWindowManager.activeNoteURLProvider = { [weak self] in
+            self?.activeNoteController.noteURL
+        }
+        noteWindowManager.onFocusCapturePanel = { [weak self] in
+            self?.panelController.show()
+        }
+        noteWindowManager.onZoomIn = { [weak self] in self?.panelController.zoomIn() }
+        noteWindowManager.onZoomOut = { [weak self] in self?.panelController.zoomOut() }
+        noteWindowManager.onResetZoom = { [weak self] in self?.panelController.resetZoom() }
+        noteWindowManager.onOpenNoteFolderRequested = { [weak self] in self?.openNoteFolder() }
+        noteWindowManager.onOpenSettingsRequested = { [weak self] in self?.openSettings() }
     }
 
     private func setupStatusItem() {
@@ -94,6 +133,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onNewNote: { [weak self] in
                 self?.panelController.startNewNote()
                 self?.panelController.show()
+            },
+            onNewNoteWindow: { [weak self] in
+                self?.noteWindowManager.newNoteWindow()
+            },
+            onOpenNote: { [weak self] in
+                self?.noteWindowManager.presentOpenPanel()
+            },
+            noteWindowTitles: { [weak self] in
+                self?.noteWindowManager.windows.map(\.displayTitle) ?? []
+            },
+            onShowNoteWindow: { [weak self] index in
+                guard let windows = self?.noteWindowManager.windows, windows.indices.contains(index) else { return }
+                windows[index].show()
             },
             onOpenNoteFolder: { [weak self] in
                 self?.openNoteFolder()

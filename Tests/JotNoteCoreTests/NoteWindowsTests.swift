@@ -1,0 +1,349 @@
+import AppKit
+import Foundation
+import Testing
+@testable import JotNoteCore
+
+@Suite("Note Titles and Note Windows")
+@MainActor
+struct NoteWindowsTests {
+    @MainActor
+    private final class NullWatcher: NoteFileWatching {
+        func startWatching(url: URL, onEvent: @escaping @MainActor () -> Void) {}
+        func stopWatching() {}
+    }
+
+    /// Fires every pending debounced action across all controllers made by a `Fixture`.
+    @MainActor
+    private final class SchedulerGroup {
+        private var schedulers: [ManualDebounceScheduler] = []
+        func make() -> ManualDebounceScheduler {
+            let scheduler = ManualDebounceScheduler()
+            schedulers.append(scheduler)
+            return scheduler
+        }
+        func firePending() { schedulers.forEach { $0.firePending() } }
+    }
+
+    @MainActor
+    private struct Fixture {
+        let root: URL
+        let folder: URL
+        let preferences: InMemoryPreferencesStore
+        let folderManager: NoteFolderManager
+        let autosave = SchedulerGroup()
+        let rename = SchedulerGroup()
+
+        func makeController(locationStore: NoteLocationStore? = nil) -> NoteController {
+            NoteController(
+                preferences: preferences,
+                folderManager: folderManager,
+                autosaveScheduler: autosave.make(),
+                renameScheduler: rename.make(),
+                fileWatcher: NullWatcher(),
+                locationStore: locationStore
+            )
+        }
+
+        func files() throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: folder.path)
+                .filter { $0.hasSuffix(".md") }
+                .sorted()
+        }
+
+        func write(_ name: String, _ text: String) throws -> URL {
+            let url = folder.appendingPathComponent(name)
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            return url
+        }
+    }
+
+    private func makeFixture() throws -> Fixture {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("jotnote-windows-\(UUID().uuidString)", isDirectory: true)
+            .resolvingSymlinksInPath().standardizedFileURL
+        let folder = root.appendingPathComponent("Notes", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let preferences = InMemoryPreferencesStore(noteFolderPath: folder.path)
+        return Fixture(root: root, folder: folder, preferences: preferences, folderManager: NoteFolderManager(preferences: preferences))
+    }
+
+    private func makeManager(_ fixture: Fixture, picked: URL? = nil, messages: Box<[String]>? = nil) -> NoteWindowManager {
+        NoteWindowManager(
+            preferences: fixture.preferences,
+            folderManager: fixture.folderManager,
+            makeNoteController: { store in fixture.makeController(locationStore: store) },
+            filePicker: { _ in picked },
+            presentMessage: { messages?.value.append($0) },
+            screenFrameProvider: { CGRect(x: 0, y: 0, width: 1440, height: 900) }
+        )
+    }
+
+    private final class Box<T> {
+        var value: T
+        init(_ value: T) { self.value = value }
+    }
+
+    // MARK: Derived titles
+
+    @Test("Derived titles skip frontmatter, code fences, blank and image-only lines")
+    func derivedTitleSkipsNonTitleLines() {
+        let date = Date(timeIntervalSince1970: 0)
+        #expect(NoteFilenameDeriver.deriveBaseName(from: "---\ntags: [a]\n---\n# Real Title\nbody", fallbackDate: date) == "Real Title")
+        #expect(NoteFilenameDeriver.deriveBaseName(from: "```swift\nlet x = 1\n```\nAfter code", fallbackDate: date) == "After code")
+        #expect(NoteFilenameDeriver.deriveBaseName(from: "![](assets/a.png)\n\nCaption line", fallbackDate: date) == "Caption line")
+        #expect(NoteFilenameDeriver.deriveBaseName(from: "\n\n  \nThird", fallbackDate: date) == "Third")
+        let fallback = NoteFilenameDeriver.fallbackBaseName(for: date)
+        #expect(NoteFilenameDeriver.deriveBaseName(from: "---\ntitle: unfinished", fallbackDate: date) == fallback)
+        #expect(NoteFilenameDeriver.deriveBaseName(from: "```\nonly code", fallbackDate: date) == fallback)
+    }
+
+    @Test("Typed titles are sanitized like derived ones")
+    func sanitizeTitle() {
+        #expect(NoteFilenameDeriver.sanitizeTitle("  Plan: Q1/Q2  ") == "Plan- Q1-Q2")
+        #expect(NoteFilenameDeriver.sanitizeTitle("Report.md") == "Report")
+        #expect(NoteFilenameDeriver.sanitizeTitle("...hidden") == "hidden")
+        #expect(NoteFilenameDeriver.sanitizeTitle("!!!") == nil)
+    }
+
+    // MARK: Explicit titles
+
+    @Test("Explicit title renames now, stops first-line renames, and clearing returns to derived")
+    func explicitTitleLifecycle() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let controller = fx.makeController()
+
+        controller.editorTextDidChange("# First line\nbody")
+        fx.autosave.firePending()
+        #expect(try fx.files() == ["First line.md"])
+
+        controller.setTitle("Project Plan")
+        #expect(try fx.files() == ["Project Plan.md"])
+        #expect(controller.isTitleExplicit)
+        #expect(fx.preferences.isActiveNoteTitleExplicit)
+        #expect(controller.currentState.titleBaseName == "Project Plan")
+
+        controller.editorTextDidChange("# Changed heading\nbody")
+        fx.autosave.firePending()
+        fx.rename.firePending()
+        controller.flush()
+        #expect(try fx.files() == ["Project Plan.md"])
+
+        controller.setTitle("")
+        #expect(!controller.isTitleExplicit)
+        #expect(try fx.files() == ["Changed heading.md"])
+        #expect(fx.preferences.isActiveNoteTitleExplicit == false)
+    }
+
+    @Test("Explicit title set before typing names the file created on first input; collisions get numbered")
+    func explicitTitleBeforeContent() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        _ = try fx.write("Ideas.md", "existing")
+        let controller = fx.makeController()
+
+        controller.setTitle("Ideas")
+        #expect(try fx.files() == ["Ideas.md"])
+        controller.editorTextDidChange("# Something else")
+        fx.autosave.firePending()
+        #expect(try fx.files() == ["Ideas 2.md", "Ideas.md"])
+        #expect(controller.currentState.titleBaseName == "Ideas 2")
+    }
+
+    @Test("Explicit mode survives restore and New Note resets to derived")
+    func explicitModePersists() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let first = fx.makeController()
+        first.editorTextDidChange("hello")
+        fx.autosave.firePending()
+        first.setTitle("Keep Me")
+
+        let restored = fx.makeController()
+        try restored.restore()
+        #expect(restored.isTitleExplicit)
+        restored.editorTextDidChange("# Different")
+        restored.flush()
+        #expect(try fx.files() == ["Keep Me.md"])
+
+        restored.startNewNote()
+        #expect(!restored.isTitleExplicit)
+        #expect(fx.preferences.isActiveNoteTitleExplicit == false)
+    }
+
+    @Test("Opening an existing file keeps its name; files outside the Note Folder are refused")
+    func openExistingFile() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let url = try fx.write("회의록.md", "# 다른 첫 줄\n내용")
+        let store = ObservableNoteLocationStore()
+        let controller = fx.makeController(locationStore: store)
+
+        try controller.open(url: url)
+        #expect(controller.text == "# 다른 첫 줄\n내용")
+        #expect(controller.isTitleExplicit)
+        #expect(store.notePath == url.path)
+        controller.editorTextDidChange("# 바뀐 첫 줄\n내용")
+        controller.flush()
+        #expect(try fx.files() == ["회의록.md"])
+
+        let outside = fx.root.appendingPathComponent("outside.md")
+        try "x".write(to: outside, atomically: true, encoding: .utf8)
+        #expect(throws: NoteOpenError.outsideNoteFolder) { try controller.open(url: outside) }
+    }
+
+    // MARK: Note Windows
+
+    @Test("Note Windows autosave independently; untouched or emptied windows leave no file on close")
+    func independentWindows() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let manager = makeManager(fx)
+
+        let a = manager.newNoteWindow()
+        let b = manager.newNoteWindow()
+        let untouched = manager.newNoteWindow()
+        #expect(manager.windows.count == 3)
+
+        a.noteController.editorTextDidChange("# Alpha")
+        b.noteController.editorTextDidChange("# Beta")
+        fx.autosave.firePending()
+        #expect(try fx.files() == ["Alpha.md", "Beta.md"])
+
+        b.noteController.editorTextDidChange("")
+        b.close()
+        untouched.close()
+        #expect(try fx.files() == ["Alpha.md"])
+        #expect(manager.windows.count == 1)
+        #expect(fx.preferences.noteWindowRecords.map(\.notePath) == [fx.folder.appendingPathComponent("Alpha.md").path])
+    }
+
+    @Test("Opening reuses an untouched requester, focuses duplicates, defers to the Capture Panel, and refuses outside files")
+    func openRules() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let noteURL = try fx.write("Ref.md", "reference")
+        let activeURL = try fx.write("Active.md", "active")
+        let messages = Box<[String]>([])
+        let manager = makeManager(fx, picked: noteURL, messages: messages)
+        var focusedCapture = 0
+        manager.activeNoteURLProvider = { activeURL }
+        manager.onFocusCapturePanel = { focusedCapture += 1 }
+
+        let requester = manager.newNoteWindow()
+        manager.presentOpenPanel(requester: requester)
+        #expect(manager.windows.count == 1)
+        #expect(requester.noteController.noteURL == noteURL)
+        #expect(requester.displayTitle == "Ref")
+
+        let again = manager.openNote(at: noteURL)
+        #expect(again === requester)
+        #expect(manager.windows.count == 1)
+
+        #expect(manager.openNote(at: activeURL) == nil)
+        #expect(focusedCapture == 1)
+
+        let outside = fx.root.appendingPathComponent("outside.md")
+        try "x".write(to: outside, atomically: true, encoding: .utf8)
+        #expect(manager.openNote(at: outside) == nil)
+        #expect(messages.value.count == 1)
+        #expect(manager.windows.count == 1)
+    }
+
+    @Test("Detach moves the Active Note into a Note Window, keeping its title mode, and starts a fresh Active Note")
+    func detach() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let manager = makeManager(fx)
+        let active = fx.makeController()
+        manager.activeNoteURLProvider = { active.noteURL }
+
+        active.editorTextDidChange("# Growing note\nmore")
+        let window = manager.detach(activeNoteController: active)
+
+        #expect(active.noteURL == nil)
+        #expect(active.text.isEmpty)
+        #expect(fx.preferences.activeNotePath == nil)
+        #expect(window.noteController.noteURL?.lastPathComponent == "Growing note.md")
+        #expect(window.noteController.isTitleExplicit == false)
+
+        window.noteController.editorTextDidChange("# Renamed heading\nmore")
+        window.noteController.flush()
+        #expect(try fx.files() == ["Renamed heading.md"])
+    }
+
+    @Test("Restore reopens saved windows with frame, pin and title mode, skipping missing and empty records")
+    func restore() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let kept = try fx.write("Kept.md", "kept")
+        let frame = CGRect(x: 100, y: 120, width: 480, height: 400)
+        fx.preferences.noteWindowRecords = [
+            NoteWindowRecord(notePath: kept.path, isTitleExplicit: false, frame: frame, isPinned: true),
+            NoteWindowRecord(notePath: fx.folder.appendingPathComponent("Gone.md").path, isTitleExplicit: true, frame: frame, isPinned: false),
+            NoteWindowRecord(notePath: nil, isTitleExplicit: false, frame: frame, isPinned: false)
+        ]
+
+        let manager = makeManager(fx)
+        manager.restoreWindows()
+
+        #expect(manager.windows.count == 1)
+        let window = try #require(manager.windows.first)
+        #expect(window.noteController.noteURL == kept)
+        #expect(window.isPinned)
+        #expect(window.noteController.isTitleExplicit == false)
+        #expect(window.window.frame.size == frame.size)
+        #expect(fx.preferences.noteWindowRecords.count == 1)
+    }
+
+    @Test("Folder switch closes all Note Windows after flushing; termination keeps records")
+    func closeAllAndTermination() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let manager = makeManager(fx)
+        let window = manager.newNoteWindow()
+        window.noteController.editorTextDidChange("# Pending")
+
+        manager.flushForTermination()
+        #expect(try fx.files() == ["Pending.md"])
+        #expect(fx.preferences.noteWindowRecords.count == 1)
+
+        let manager2 = makeManager(fx)
+        manager2.restoreWindows()
+        #expect(manager2.windows.count == 1)
+        manager2.windows.first?.noteController.editorTextDidChange("# Pending\nedited")
+        manager2.closeAll()
+        #expect(manager2.windows.isEmpty)
+        #expect(fx.preferences.noteWindowRecords.isEmpty)
+        #expect(try String(contentsOf: fx.folder.appendingPathComponent("Pending.md"), encoding: .utf8) == "# Pending\nedited")
+    }
+
+    @Test("Menu bar menu lists open Note Windows by Note Title")
+    func statusMenuListsWindows() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let model = SettingsModel(
+            preferences: fx.preferences,
+            folderManager: fx.folderManager,
+            activeNoteController: fx.makeController(),
+            hotkeyManager: GlobalHotkeyManager(onTrigger: {}),
+            launchAtLoginService: InMemoryLaunchAtLoginService()
+        )
+        var shown: [Int] = []
+        let menu = StatusMenuController(
+            settingsModel: model,
+            onOpenCapturePanel: {},
+            onNewNote: {},
+            noteWindowTitles: { ["Alpha", "Beta"] },
+            onShowNoteWindow: { shown.append($0) },
+            onOpenNoteFolder: {},
+            onOpenSettings: {},
+            onQuit: {}
+        )
+        menu.rebuildNoteWindowItems()
+        #expect(menu.listedNoteWindowTitles == ["Alpha", "Beta"])
+        let beta = try #require(menu.menu.items.first { $0.title == "Beta" })
+        _ = beta.target?.perform(beta.action, with: beta)
+        #expect(shown == [1])
+    }
+}

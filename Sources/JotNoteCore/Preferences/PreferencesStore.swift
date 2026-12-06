@@ -6,11 +6,28 @@ public protocol PreferencesStore: AnyObject {
     var globalShortcut: ShortcutSpec { get set }
     var noteFolderPath: String? { get set }
     var activeNotePath: String? { get set }
+    var isActiveNoteTitleExplicit: Bool { get set }
     var capturePanelFrame: CGRect? { get set }
     var editorFontSize: CGFloat { get set }
     var isPinned: Bool { get set }
     var theme: AppTheme { get set }
     var editorFonts: EditorFontSelection { get set }
+    var noteWindowRecords: [NoteWindowRecord] { get set }
+}
+
+/// What is needed to restore one Note Window after relaunch.
+public struct NoteWindowRecord: Codable, Equatable, Sendable {
+    public var notePath: String?
+    public var isTitleExplicit: Bool
+    public var frame: CGRect
+    public var isPinned: Bool
+
+    public init(notePath: String?, isTitleExplicit: Bool, frame: CGRect, isPinned: Bool) {
+        self.notePath = notePath
+        self.isTitleExplicit = isTitleExplicit
+        self.frame = frame
+        self.isPinned = isPinned
+    }
 }
 
 public enum PreferencesDefaults {
@@ -25,11 +42,13 @@ public final class InMemoryPreferencesStore: PreferencesStore {
     public var globalShortcut: ShortcutSpec
     public var noteFolderPath: String?
     public var activeNotePath: String?
+    public var isActiveNoteTitleExplicit: Bool = false
     public var capturePanelFrame: CGRect?
     public var editorFontSize: CGFloat
     public var isPinned: Bool
     public var theme: AppTheme
     public var editorFonts: EditorFontSelection
+    public var noteWindowRecords: [NoteWindowRecord] = []
 
     public init(
         globalShortcut: ShortcutSpec = .defaultCaptureShortcut,
@@ -59,11 +78,13 @@ public final class UserDefaultsPreferencesStore: PreferencesStore {
         static let globalShortcutModifiers = "jotnote.globalShortcut.modifiers"
         static let noteFolderPath = "jotnote.noteFolderPath"
         static let activeNotePath = "jotnote.activeNotePath"
+        static let isActiveNoteTitleExplicit = "jotnote.activeNote.isTitleExplicit"
         static let capturePanelFrame = "jotnote.capturePanelFrame"
         static let editorFontSize = "jotnote.editorFontSize"
         static let isPinned = "jotnote.isPinned"
         static let theme = "jotnote.theme"
         static let editorBodyFontFamily = "jotnote.editorFont.bodyFamily"
+        static let noteWindowRecords = "jotnote.noteWindows"
         static let editorCodeFontFamily = "jotnote.editorFont.codeFamily"
     }
 
@@ -159,6 +180,28 @@ public final class UserDefaultsPreferencesStore: PreferencesStore {
         set {
             defaults.set(newValue.rawValue, forKey: Keys.theme)
         }
+    }
+
+    public var noteWindowRecords: [NoteWindowRecord] {
+        get {
+            guard let data = defaults.data(forKey: Keys.noteWindowRecords),
+                  let records = try? JSONDecoder().decode([NoteWindowRecord].self, from: data) else {
+                return []
+            }
+            return records
+        }
+        set {
+            if newValue.isEmpty {
+                defaults.removeObject(forKey: Keys.noteWindowRecords)
+            } else if let data = try? JSONEncoder().encode(newValue) {
+                defaults.set(data, forKey: Keys.noteWindowRecords)
+            }
+        }
+    }
+
+    public var isActiveNoteTitleExplicit: Bool {
+        get { defaults.bool(forKey: Keys.isActiveNoteTitleExplicit) }
+        set { defaults.set(newValue, forKey: Keys.isActiveNoteTitleExplicit) }
     }
 
     public var editorFonts: EditorFontSelection {

@@ -51,21 +51,24 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
     public var onPanelWillHide: (() -> Void)?
     public var onOpenNoteFolderRequested: (() -> Void)?
     public var onOpenSettingsRequested: (() -> Void)?
+    public var onNewNoteWindowRequested: (() -> Void)?
+    public var onOpenNoteRequested: (() -> Void)?
+    public var onDetachRequested: (() -> Void)?
+    public var onEditorFontSizeChanged: ((CGFloat) -> Void)?
+    public let binding: NoteEditorBinding
 
-    public private(set) var activeNoteController: ActiveNoteController?
+    public private(set) var activeNoteController: NoteController?
 
     private let preferences: PreferencesStore
     private let workspaceFocus: WorkspaceFocusAdapter
     private let screenProvider: ScreenProvider
     private var previousApplicationPID: pid_t?
-    private var isApplyingProgrammaticTextUpdate = false
-    private var boundActiveNoteControllerID: ObjectIdentifier?
 
     public init(
         preferences: PreferencesStore,
         workspaceFocus: WorkspaceFocusAdapter? = nil,
         screenProvider: ScreenProvider? = nil,
-        activeNoteController: ActiveNoteController? = nil
+        activeNoteController: NoteController? = nil
     ) {
         self.preferences = preferences
         self.workspaceFocus = workspaceFocus ?? SystemWorkspaceFocusAdapter()
@@ -81,10 +84,12 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
             visibleScreenFrames: screens.visible
         )
 
-        self.panel = CapturePanel(
+        let panel = CapturePanel(
             contentRect: initialFrame,
             fontSize: preferences.editorFontSize
         )
+        self.panel = panel
+        self.binding = NoteEditorBinding(editorView: panel.editorView, headerView: panel.headerView)
 
         super.init()
 
@@ -96,40 +101,14 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         if let activeNoteController {
             bind(activeNoteController: activeNoteController)
         } else {
-            configureEditorImages(using: NoteFolderManager(preferences: preferences))
+            binding.configureEditorImages(using: NoteFolderManager(preferences: preferences))
         }
     }
 
-    /// Binds an `ActiveNoteController` to sync editor text, header title/status, autosave, and New Note actions.
-    public func bind(activeNoteController: ActiveNoteController) {
+    /// Binds the Active Note's `NoteController` to sync editor text, header Note Title/status, and autosave.
+    public func bind(activeNoteController: NoteController) {
         self.activeNoteController = activeNoteController
-        configureEditorImages(using: activeNoteController.folderManager)
-        let controllerID = ObjectIdentifier(activeNoteController)
-        if boundActiveNoteControllerID != controllerID {
-            boundActiveNoteControllerID = controllerID
-            let previousIMECheck = activeNoteController.isComposingIME
-            activeNoteController.isComposingIME = { [weak self] in
-                previousIMECheck() || (self?.editorView.hasMarkedText() ?? false)
-            }
-        }
-        activeNoteController.onStateDidChange = { [weak self] state in
-            self?.applyActiveNoteState(state)
-        }
-        activeNoteController.onTextReloaded = { [weak self] reloadedText in
-            self?.applyProgrammaticEditorText(reloadedText)
-        }
-        editorView.onIMECompositionDidEnd = { [weak self] in
-            self?.activeNoteController?.imeCompositionDidEnd()
-        }
-        applyProgrammaticEditorText(activeNoteController.text)
-        applyActiveNoteState(activeNoteController.currentState)
-    }
-
-    private func configureEditorImages(using folderManager: NoteFolderManager) {
-        editorView.assetManager = AssetManager(folderManager: folderManager)
-        editorView.configureImageLivePreview(noteFolderURLProvider: {
-            folderManager.noteFolderURL
-        })
+        binding.bind(activeNoteController)
     }
 
     public func toggle() {
@@ -208,6 +187,7 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         )
         preferences.editorFontSize = clamped
         editorView.applyEditorFontSize(clamped)
+        onEditorFontSizeChanged?(clamped)
     }
 
     private func applyPinnedState() {
@@ -236,9 +216,17 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         editorView.onEscapeWithoutMarkedText = { [weak self] in
             self?.hide(restorePreviousApp: true)
         }
-        editorView.onTextChanged = { [weak self] text in
-            guard let self, !self.isApplyingProgrammaticTextUpdate else { return }
-            self.activeNoteController?.editorTextDidChange(text)
+        headerView.onDetach = { [weak self] in
+            self?.onDetachRequested?()
+        }
+        panel.onDetachShortcut = { [weak self] in
+            self?.onDetachRequested?()
+        }
+        panel.onNewNoteWindowShortcut = { [weak self] in
+            self?.onNewNoteWindowRequested?()
+        }
+        panel.onOpenNoteShortcut = { [weak self] in
+            self?.onOpenNoteRequested?()
         }
         headerView.onTogglePin = { [weak self] in
             self?.togglePinned()
@@ -269,7 +257,7 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// Commits any active IME composition and starts a fresh empty Note via the bound `ActiveNoteController`.
+    /// Commits any active IME composition and starts a fresh empty Note via the bound `NoteController`.
     public func startNewNote() {
         editorView.commitMarkedTextIfNeeded()
         activeNoteController?.startNewNote()
@@ -285,21 +273,6 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
     private func handleNewNoteRequested() {
         startNewNote()
         onNewNoteRequested?()
-    }
-
-    private func applyActiveNoteState(_ state: ActiveNoteState) {
-        headerView.setNoteTitle(state.displayTitle)
-        headerView.setSaveStatus(state.saveStatus.displayText)
-    }
-
-    private func applyProgrammaticEditorText(_ text: String) {
-        guard editorView.string != text else { return }
-        isApplyingProgrammaticTextUpdate = true
-        editorView.string = text
-        isApplyingProgrammaticTextUpdate = false
-        let endLocation = (text as NSString).length
-        editorView.setSelectedRange(NSRange(location: endLocation, length: 0))
-        editorView.requestLivePreviewPassIfAllowed()
     }
 
     private static func defaultScreenProvider() -> (active: CGRect, visible: [CGRect]) {

@@ -1,10 +1,15 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Floating resizable `NSPanel` for quick Markdown capture that adapts to Light/Dark appearance.
+/// Shared chrome for windows that edit one Note: header (editable Note Title, buttons) above the live-preview
+/// editor, theme handling, and the editor keyboard shortcuts. `CapturePanel` and `NoteWindow` configure it.
 @MainActor
-public final class CapturePanel: NSPanel {
+public class NoteEditorPanel: NSPanel {
     public var onNewNoteShortcut: (() -> Void)?
+    public var onNewNoteWindowShortcut: (() -> Void)?
+    public var onOpenNoteShortcut: (() -> Void)?
+    public var onDetachShortcut: (() -> Void)?
+    public var onCloseShortcut: (() -> Void)?
     public var onTogglePinShortcut: (() -> Void)?
     public var onZoomInShortcut: (() -> Void)?
     public var onZoomOutShortcut: (() -> Void)?
@@ -18,10 +23,14 @@ public final class CapturePanel: NSPanel {
     private let effectView = NSVisualEffectView()
     private let solidBackgroundView = NSView()
 
+    public let role: NoteHeaderRole
+
     public init(
         contentRect: NSRect,
-        fontSize: CGFloat = PreferencesDefaults.editorFontSize
+        fontSize: CGFloat = PreferencesDefaults.editorFontSize,
+        role: NoteHeaderRole
     ) {
+        self.role = role
         self.headerView = CapturePanelHeaderView(frame: .zero)
         let (scrollView, editor) = NoteEditorView.makeScrollView(fontSize: fontSize)
         self.editorScrollView = scrollView
@@ -34,16 +43,13 @@ public final class CapturePanel: NSPanel {
             defer: false
         )
 
-        configureWindow()
+        configureSharedWindow()
         configureContentLayout()
+        headerView.configure(role: role)
     }
 
     public override var canBecomeKey: Bool {
         true
-    }
-
-    public override var canBecomeMain: Bool {
-        false
     }
 
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -53,6 +59,22 @@ public final class CapturePanel: NSPanel {
 
         if flags == [.command], chars == "n" || keyCode == kVK_ANSI_N {
             onNewNoteShortcut?()
+            return true
+        }
+        if flags == [.command, .shift], chars == "n" || keyCode == kVK_ANSI_N, let handler = onNewNoteWindowShortcut {
+            handler()
+            return true
+        }
+        if flags == [.command], chars == "o" || keyCode == kVK_ANSI_O, let handler = onOpenNoteShortcut {
+            handler()
+            return true
+        }
+        if flags == [.command, .shift], chars == "d" || keyCode == kVK_ANSI_D, let handler = onDetachShortcut {
+            handler()
+            return true
+        }
+        if flags == [.command], chars == "w" || keyCode == kVK_ANSI_W, let handler = onCloseShortcut {
+            handler()
             return true
         }
         if flags == [.command, .shift], chars == "p" || keyCode == kVK_ANSI_P {
@@ -92,10 +114,7 @@ public final class CapturePanel: NSPanel {
         return false
     }
 
-    private func configureWindow() {
-        isFloatingPanel = true
-        level = .floating
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    private func configureSharedWindow() {
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
         isMovableByWindowBackground = false
@@ -159,5 +178,43 @@ public final class CapturePanel: NSPanel {
             editorScrollView.trailingAnchor.constraint(equalTo: solidBackgroundView.trailingAnchor),
             editorScrollView.bottomAnchor.constraint(equalTo: solidBackgroundView.bottomAnchor)
         ])
+    }
+}
+
+/// Floating resizable panel for quick Markdown capture, summoned by the global shortcut.
+@MainActor
+public final class CapturePanel: NoteEditorPanel {
+    public init(
+        contentRect: NSRect,
+        fontSize: CGFloat = PreferencesDefaults.editorFontSize
+    ) {
+        super.init(contentRect: contentRect, fontSize: fontSize, role: .capturePanel)
+        isFloatingPanel = true
+        level = .floating
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    }
+
+    public override var canBecomeMain: Bool {
+        false
+    }
+}
+
+/// Ordinary window holding one Note, separate from the Capture Panel: normal window level (unless pinned),
+/// never auto-hidden, never summoned by the global shortcut.
+@MainActor
+public final class NoteWindow: NoteEditorPanel {
+    public init(
+        contentRect: NSRect,
+        fontSize: CGFloat = PreferencesDefaults.editorFontSize
+    ) {
+        super.init(contentRect: contentRect, fontSize: fontSize, role: .noteWindow)
+        isFloatingPanel = false
+        level = .normal
+        becomesKeyOnlyIfNeeded = false
+        collectionBehavior = [.managed, .fullScreenPrimary]
+    }
+
+    public override var canBecomeMain: Bool {
+        true
     }
 }

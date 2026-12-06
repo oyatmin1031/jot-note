@@ -464,7 +464,7 @@ struct ImageAssetTests {
 
         let preferences = InMemoryPreferencesStore(noteFolderPath: noteFolder.path)
         let folderManager = NoteFolderManager(preferences: preferences)
-        let activeController = ActiveNoteController(preferences: preferences, folderManager: folderManager)
+        let activeController = NoteController(preferences: preferences, folderManager: folderManager)
         let panelController = CapturePanelController(
             preferences: preferences,
             workspaceFocus: StubFocusAdapter(),
@@ -476,7 +476,7 @@ struct ImageAssetTests {
         #expect(editor.assetManager != nil)
         #expect(editor.imageLivePreviewExtension != nil)
 
-        // Paste an image via CapturePanelController's editor -> creates Asset + triggers ActiveNoteController autosave flush on hide
+        // Paste an image via CapturePanelController's editor -> creates Asset + triggers NoteController autosave flush on hide
         let pasteboard = NSPasteboard.withUniqueName()
         pasteboard.clearContents()
         pasteboard.writeObjects([try makeSolidImage(width: 200, height: 100, color: .systemPurple)])
@@ -486,7 +486,7 @@ struct ImageAssetTests {
         #expect(FileManager.default.fileExists(atPath: noteFolder.appendingPathComponent("assets/image.png").path))
 
         activeController.handlePanelWillHide()
-        let savedNoteURL = try #require(activeController.activeNoteURL)
+        let savedNoteURL = try #require(activeController.noteURL)
         #expect(try String(contentsOf: savedNoteURL, encoding: .utf8) == "![](assets/image.png)")
 
         // Append second line and move cursor there so the image renders inline

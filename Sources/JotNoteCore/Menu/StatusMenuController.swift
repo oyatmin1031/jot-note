@@ -12,6 +12,12 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
     private let settingsModel: SettingsModel
     private let onOpenCapturePanel: () -> Void
     private let onNewNote: () -> Void
+    private let onNewNoteWindow: () -> Void
+    private let onOpenNote: () -> Void
+    private let noteWindowTitles: () -> [String]
+    private let onShowNoteWindow: (Int) -> Void
+    private var noteWindowItems: [NSMenuItem] = []
+    private var noteWindowsAnchor: NSMenuItem?
     private let onOpenNoteFolder: () -> Void
     private let onOpenSettings: () -> Void
     private let onQuit: () -> Void
@@ -21,6 +27,10 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
         settingsModel: SettingsModel,
         onOpenCapturePanel: @escaping () -> Void,
         onNewNote: @escaping () -> Void,
+        onNewNoteWindow: @escaping () -> Void = {},
+        onOpenNote: @escaping () -> Void = {},
+        noteWindowTitles: @escaping () -> [String] = { [] },
+        onShowNoteWindow: @escaping (Int) -> Void = { _ in },
         onOpenNoteFolder: @escaping () -> Void,
         onOpenSettings: @escaping () -> Void,
         onQuit: @escaping () -> Void
@@ -28,6 +38,10 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
         self.settingsModel = settingsModel
         self.onOpenCapturePanel = onOpenCapturePanel
         self.onNewNote = onNewNote
+        self.onNewNoteWindow = onNewNoteWindow
+        self.onOpenNote = onOpenNote
+        self.noteWindowTitles = noteWindowTitles
+        self.onShowNoteWindow = onShowNoteWindow
         self.onOpenNoteFolder = onOpenNoteFolder
         self.onOpenSettings = onOpenSettings
         self.onQuit = onQuit
@@ -56,6 +70,40 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
     public func menuWillOpen(_ menu: NSMenu) {
         settingsModel.refresh()
         refreshMenuState()
+        rebuildNoteWindowItems()
+    }
+
+    /// Lists open Note Windows by Note Title (Jot Note has no Dock icon or Window menu to find them otherwise).
+    public func rebuildNoteWindowItems() {
+        noteWindowItems.forEach { menu.removeItem($0) }
+        noteWindowItems.removeAll()
+        guard let anchor = noteWindowsAnchor else { return }
+        let titles = noteWindowTitles()
+        guard !titles.isEmpty else { return }
+
+        var insertIndex = menu.index(of: anchor) + 1
+        let header = NSMenuItem(title: "Note Windows", action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.insertItem(header, at: insertIndex)
+        noteWindowItems.append(header)
+        insertIndex += 1
+        for (index, title) in titles.enumerated() {
+            let item = NSMenuItem(title: title.isEmpty ? "Untitled" : title, action: #selector(handleShowNoteWindow(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = index
+            item.indentationLevel = 1
+            menu.insertItem(item, at: insertIndex)
+            noteWindowItems.append(item)
+            insertIndex += 1
+        }
+        let separator = NSMenuItem.separator()
+        menu.insertItem(separator, at: insertIndex)
+        noteWindowItems.append(separator)
+    }
+
+    /// Titles currently listed for open Note Windows (for tests).
+    public var listedNoteWindowTitles: [String] {
+        noteWindowItems.filter { $0.action == #selector(handleShowNoteWindow(_:)) }.map(\.title)
     }
 
     private func applyShortcut(_ shortcut: ShortcutSpec) {
@@ -101,13 +149,29 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
         ))
 
         menu.addItem(makeMenuItem(
+            title: "New Note Window",
+            action: #selector(handleNewNoteWindow),
+            keyEquivalent: "n",
+            modifiers: [.command, .shift]
+        ))
+
+        menu.addItem(makeMenuItem(
+            title: "Open Note…",
+            action: #selector(handleOpenNote),
+            keyEquivalent: "o",
+            modifiers: [.command]
+        ))
+
+        menu.addItem(makeMenuItem(
             title: "Open Note Folder",
             action: #selector(handleOpenNoteFolder),
             keyEquivalent: "o",
             modifiers: [.command, .shift]
         ))
 
-        menu.addItem(.separator())
+        let anchor = NSMenuItem.separator()
+        menu.addItem(anchor)
+        noteWindowsAnchor = anchor
 
         menu.addItem(makeMenuItem(
             title: "Settings...",
@@ -153,6 +217,18 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
 
     @objc private func handleNewNote() {
         onNewNote()
+    }
+
+    @objc private func handleNewNoteWindow() {
+        onNewNoteWindow()
+    }
+
+    @objc private func handleOpenNote() {
+        onOpenNote()
+    }
+
+    @objc private func handleShowNoteWindow(_ sender: NSMenuItem) {
+        onShowNoteWindow(sender.tag)
     }
 
     @objc private func handleOpenNoteFolder() {

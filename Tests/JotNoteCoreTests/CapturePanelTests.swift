@@ -439,8 +439,8 @@ struct CapturePanelTests {
 
         let prefs = InMemoryPreferencesStore(noteFolderPath: tempRoot.path)
         let folderManager = NoteFolderManager(preferences: prefs, defaultFolderURL: tempRoot)
-        let activeNote = ActiveNoteController(preferences: prefs, folderManager: folderManager)
-        try activeNote.restoreActiveNote()
+        let activeNote = NoteController(preferences: prefs, folderManager: folderManager)
+        try activeNote.restore()
 
         let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let controller = CapturePanelController(

@@ -1,25 +1,44 @@
 import AppKit
 
-/// Thin draggable header bar displayed at the top of the Capture Panel.
+/// Which window a header belongs to; decides which buttons it shows and their tooltips.
+public enum NoteHeaderRole {
+    case capturePanel
+    case noteWindow
+}
+
+/// Thin draggable header bar displayed at the top of the Capture Panel and of each Note Window.
+/// Its title is an editable Note Title field: empty means a derived title, shown as the placeholder.
 @MainActor
-public final class CapturePanelHeaderView: NSView {
+public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
     public static let preferredHeight: CGFloat = 36
 
     public var onNewNote: (() -> Void)?
     public var onTogglePin: (() -> Void)?
+    public var onDetach: (() -> Void)?
+    /// Called with the typed title when the user commits a change (`Enter` or focus loss); empty means derived.
+    public var onTitleCommitted: ((String) -> Void)?
+    /// Called when title editing ends by `Enter` or `Esc`, so the owner can return focus to the editor.
+    public var onTitleEditingFinished: (() -> Void)?
 
-    public let titleLabel: NSTextField
+    public let titleField: NSTextField
     public let statusLabel: NSTextField
     public let newNoteButton: NSButton
+    public let detachButton: NSButton
     public let pinButton: NSButton
+    private var titleValueAtEditStart: String?
+    private var role: NoteHeaderRole = .capturePanel
+    private var placeholderText = "Untitled"
+    private var detachWidthConstraint: NSLayoutConstraint?
+    private var detachSpacingConstraint: NSLayoutConstraint?
     private let separatorView: NSBox
     private var currentTheme: AppTheme = .system
     private var isCurrentlyPinned = false
 
     public override init(frame frameRect: NSRect) {
-        self.titleLabel = NSTextField(labelWithString: "Untitled")
+        self.titleField = NSTextField(string: "")
         self.statusLabel = NSTextField(labelWithString: "")
         self.newNoteButton = NSButton()
+        self.detachButton = NSButton()
         self.pinButton = NSButton()
         self.separatorView = NSBox()
         super.init(frame: frameRect)
@@ -38,8 +57,66 @@ public final class CapturePanelHeaderView: NSView {
         window?.performDrag(with: event)
     }
 
-    public func setNoteTitle(_ title: String) {
-        titleLabel.stringValue = title
+    /// Shows a Note Title: explicit titles fill the field, derived ones appear as the dimmed placeholder.
+    /// Ignored while the user is editing the field.
+    public func setNoteTitle(_ baseName: String, isExplicit: Bool) {
+        if titleField.currentEditor() != nil { return }
+        titleField.stringValue = isExplicit ? baseName : ""
+        setPlaceholder(isExplicit ? "" : baseName)
+    }
+
+    /// The title as the user sees it (field text, or the derived placeholder when empty).
+    public var displayedTitle: String {
+        titleField.stringValue.isEmpty ? placeholderText : titleField.stringValue
+    }
+
+    public func configure(role: NoteHeaderRole) {
+        self.role = role
+        detachButton.isHidden = role != .capturePanel
+        detachWidthConstraint?.constant = role == .capturePanel ? 26 : 0
+        detachSpacingConstraint?.constant = role == .capturePanel ? -4 : 0
+        newNoteButton.toolTip = role == .capturePanel ? "New Note (⌘N)" : "New Note Window (⌘N)"
+        setPinned(isCurrentlyPinned)
+    }
+
+    private func setPlaceholder(_ text: String) {
+        placeholderText = text
+        titleField.placeholderAttributedString = NSAttributedString(
+            string: text,
+            attributes: [
+                .foregroundColor: currentTheme.palette.headerSecondary,
+                .font: titleField.font ?? NSFont.systemFont(ofSize: 12, weight: .medium)
+            ]
+        )
+    }
+
+    // MARK: NSTextFieldDelegate
+
+    public func controlTextDidBeginEditing(_ obj: Notification) {
+        titleValueAtEditStart = titleField.stringValue
+    }
+
+    public func controlTextDidEndEditing(_ obj: Notification) {
+        let start = titleValueAtEditStart ?? ""
+        titleValueAtEditStart = nil
+        let committed = titleField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if committed != start.trimmingCharacters(in: .whitespacesAndNewlines) {
+            onTitleCommitted?(committed)
+        }
+    }
+
+    public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+            titleField.stringValue = titleValueAtEditStart ?? titleField.stringValue
+            titleValueAtEditStart = titleField.stringValue
+            onTitleEditingFinished?()
+            return true
+        }
+        if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+            onTitleEditingFinished?()
+            return true
+        }
+        return false
     }
 
     public func setSaveStatus(_ status: String) {
@@ -52,7 +129,8 @@ public final class CapturePanelHeaderView: NSView {
         let symbolName = isPinned ? "pin.fill" : "pin"
         pinButton.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: isPinned ? "Unpin Panel" : "Pin Panel")
         pinButton.contentTintColor = isPinned ? palette.accent : palette.headerSecondary
-        pinButton.toolTip = isPinned ? "Unpin Panel (⇧⌘P)" : "Pin Panel (⇧⌘P)"
+        let noun = role == .capturePanel ? "Panel" : "Window"
+        pinButton.toolTip = isPinned ? "Unpin \(noun) (⇧⌘P)" : "Pin \(noun) (⇧⌘P)"
         pinButton.setAccessibilityValue(isPinned ? "Pinned" : "Unpinned")
         pinButton.wantsLayer = true
         pinButton.layer?.cornerRadius = 5
@@ -66,15 +144,21 @@ public final class CapturePanelHeaderView: NSView {
         let palette = theme.palette
         wantsLayer = true
         layer?.backgroundColor = palette.usesVibrancyBackground ? nil : palette.headerBackground.cgColor
-        titleLabel.textColor = palette.headerTitle
+        titleField.textColor = palette.headerTitle
+        setPlaceholder(placeholderText)
         statusLabel.textColor = palette.headerSecondary
         newNoteButton.contentTintColor = palette.headerSecondary
+        detachButton.contentTintColor = palette.headerSecondary
         separatorView.fillColor = palette.separator
         setPinned(isCurrentlyPinned)
     }
 
     @objc private func handleNewNote() {
         onNewNote?()
+    }
+
+    @objc private func handleDetach() {
+        onDetach?()
     }
 
     @objc private func handleTogglePin() {
@@ -85,10 +169,21 @@ public final class CapturePanelHeaderView: NSView {
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
 
-        titleLabel.font = .systemFont(ofSize: 12, weight: .medium)
-        titleLabel.textColor = .labelColor
-        titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        titleField.font = .systemFont(ofSize: 12, weight: .medium)
+        titleField.textColor = .labelColor
+        titleField.isBordered = false
+        titleField.isBezeled = false
+        titleField.drawsBackground = false
+        titleField.focusRingType = .none
+        titleField.isEditable = true
+        titleField.isSelectable = true
+        titleField.usesSingleLineMode = true
+        titleField.cell?.isScrollable = true
+        titleField.lineBreakMode = .byTruncatingTail
+        titleField.toolTip = "Note Title — leave empty to use the first line"
+        titleField.delegate = self
+        titleField.translatesAutoresizingMaskIntoConstraints = false
+        setPlaceholder("Untitled")
 
         statusLabel.font = .systemFont(ofSize: 11, weight: .regular)
         statusLabel.textColor = .secondaryLabelColor
@@ -101,6 +196,13 @@ public final class CapturePanelHeaderView: NSView {
             accessibilityDescription: "New Note",
             toolTip: "New Note (⌘N)",
             action: #selector(handleNewNote)
+        )
+        configureHeaderButton(
+            detachButton,
+            symbolName: "macwindow.badge.plus",
+            accessibilityDescription: "Move to Note Window",
+            toolTip: "Move to Note Window (⇧⌘D)",
+            action: #selector(handleDetach)
         )
         configureHeaderButton(
             pinButton,
@@ -116,26 +218,32 @@ public final class CapturePanelHeaderView: NSView {
         separatorView.fillColor = AppTheme.system.palette.separator
         separatorView.translatesAutoresizingMaskIntoConstraints = false
 
-        addSubview(titleLabel)
+        addSubview(titleField)
         addSubview(statusLabel)
         addSubview(newNoteButton)
+        addSubview(detachButton)
         addSubview(pinButton)
         addSubview(separatorView)
 
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: Self.preferredHeight),
 
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: statusLabel.leadingAnchor, constant: -8),
+            titleField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            titleField.centerYAnchor.constraint(equalTo: centerYAnchor),
+            titleField.trailingAnchor.constraint(lessThanOrEqualTo: statusLabel.leadingAnchor, constant: -8),
+            titleField.widthAnchor.constraint(greaterThanOrEqualToConstant: 80),
 
             statusLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
             statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: newNoteButton.leadingAnchor, constant: -10),
 
             newNoteButton.centerYAnchor.constraint(equalTo: centerYAnchor),
-            newNoteButton.trailingAnchor.constraint(equalTo: pinButton.leadingAnchor, constant: -4),
+            newNoteButton.trailingAnchor.constraint(equalTo: detachButton.leadingAnchor, constant: -4),
             newNoteButton.widthAnchor.constraint(equalToConstant: 26),
             newNoteButton.heightAnchor.constraint(equalToConstant: 24),
+
+            detachButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+
+            detachButton.heightAnchor.constraint(equalToConstant: 24),
 
             pinButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             pinButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
@@ -148,7 +256,14 @@ public final class CapturePanelHeaderView: NSView {
             separatorView.heightAnchor.constraint(equalToConstant: 1)
         ])
 
-        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let detachWidth = detachButton.widthAnchor.constraint(equalToConstant: 26)
+        let detachSpacing = detachButton.trailingAnchor.constraint(equalTo: pinButton.leadingAnchor, constant: -4)
+        NSLayoutConstraint.activate([detachWidth, detachSpacing])
+        detachWidthConstraint = detachWidth
+        detachSpacingConstraint = detachSpacing
+
+        titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        titleField.setContentHuggingPriority(.defaultLow, for: .horizontal)
         statusLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
     }
 

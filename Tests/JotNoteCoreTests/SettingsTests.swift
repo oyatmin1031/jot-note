@@ -59,15 +59,15 @@ struct SettingsTests {
         let preferences = InMemoryPreferencesStore(noteFolderPath: oldFolder.path)
         let folderManager = NoteFolderManager(preferences: preferences, defaultFolderURL: oldFolder)
         let scheduler = ManualDebounceScheduler()
-        let activeNote = ActiveNoteController(
+        let activeNote = NoteController(
             preferences: preferences,
             folderManager: folderManager,
             autosaveScheduler: scheduler
         )
-        try activeNote.restoreActiveNote()
+        try activeNote.restore()
         activeNote.editorTextDidChange("Existing note in old folder")
         scheduler.firePending()
-        let oldNoteURL = try #require(activeNote.activeNoteURL)
+        let oldNoteURL = try #require(activeNote.noteURL)
 
         let hotkeyManager = GlobalHotkeyManager(registrar: SpyHotkeyRegistrar()) {}
         let launchService = InMemoryLaunchAtLoginService()
@@ -87,7 +87,7 @@ struct SettingsTests {
         #expect(model.noteFolderPath == newFolder.standardizedFileURL.path)
         #expect(preferences.noteFolderPath == newFolder.standardizedFileURL.path)
         #expect(FileManager.default.fileExists(atPath: newFolder.path))
-        #expect(activeNote.activeNoteURL == nil)
+        #expect(activeNote.noteURL == nil)
         #expect(activeNote.text == "")
         #expect(try String(contentsOf: oldNoteURL, encoding: .utf8) == "Existing note in old folder")
     }
@@ -100,7 +100,7 @@ struct SettingsTests {
 
         let preferences = UserDefaultsPreferencesStore(defaults: defaults)
         let folderManager = NoteFolderManager(preferences: preferences)
-        let activeNote = ActiveNoteController(preferences: preferences, folderManager: folderManager)
+        let activeNote = NoteController(preferences: preferences, folderManager: folderManager)
         let registrar = SpyHotkeyRegistrar()
         let hotkeyManager = GlobalHotkeyManager(registrar: registrar) {}
         _ = hotkeyManager.register(preferences.globalShortcut)
@@ -143,7 +143,7 @@ struct SettingsTests {
     func settingsLaunchAtLoginToggle() {
         let preferences = InMemoryPreferencesStore()
         let folderManager = NoteFolderManager(preferences: preferences)
-        let activeNote = ActiveNoteController(preferences: preferences, folderManager: folderManager)
+        let activeNote = NoteController(preferences: preferences, folderManager: folderManager)
         let hotkeyManager = GlobalHotkeyManager(registrar: SpyHotkeyRegistrar()) {}
         let launchService = InMemoryLaunchAtLoginService(isEnabled: false)
 
@@ -184,7 +184,7 @@ struct SettingsTests {
     func settingsWindowControllerLifecycle() {
         let preferences = InMemoryPreferencesStore()
         let folderManager = NoteFolderManager(preferences: preferences)
-        let activeNote = ActiveNoteController(preferences: preferences, folderManager: folderManager)
+        let activeNote = NoteController(preferences: preferences, folderManager: folderManager)
         let hotkeyManager = GlobalHotkeyManager(registrar: SpyHotkeyRegistrar()) {}
         let launchService = InMemoryLaunchAtLoginService(isEnabled: false)
         let model = SettingsModel(
@@ -217,7 +217,7 @@ struct SettingsTests {
     func statusMenuControllerSync() throws {
         let preferences = InMemoryPreferencesStore()
         let folderManager = NoteFolderManager(preferences: preferences)
-        let activeNote = ActiveNoteController(preferences: preferences, folderManager: folderManager)
+        let activeNote = NoteController(preferences: preferences, folderManager: folderManager)
         let hotkeyManager = GlobalHotkeyManager(registrar: SpyHotkeyRegistrar()) {}
         _ = hotkeyManager.register(.defaultCaptureShortcut)
         let launchService = InMemoryLaunchAtLoginService(isEnabled: false)
@@ -245,6 +245,8 @@ struct SettingsTests {
         #expect(titles == [
             "Open Capture Panel",
             "New Note",
+            "New Note Window",
+            "Open Note…",
             "Open Note Folder",
             "Settings...",
             "Launch at Login",
@@ -295,7 +297,7 @@ struct SettingsTests {
         #expect(actionLog == ["openPanel", "newNote", "openFolder", "settings", "quit"])
     }
 
-    private final class SpyFileWatcher: ActiveNoteFileWatching {
+    private final class SpyFileWatcher: NoteFileWatching {
         var watchedURLs: [URL] = []
         var stopWatchingCount = 0
         var isWatching = false
@@ -331,14 +333,14 @@ struct SettingsTests {
         let renameScheduler = ManualDebounceScheduler()
         let fileWatcher = SpyFileWatcher()
 
-        let activeNote = ActiveNoteController(
+        let activeNote = NoteController(
             preferences: preferences,
             folderManager: folderManager,
             autosaveScheduler: autosaveScheduler,
             renameScheduler: renameScheduler,
             fileWatcher: fileWatcher
         )
-        try activeNote.restoreActiveNote()
+        try activeNote.restore()
 
         let panelController = CapturePanelController(
             preferences: preferences,

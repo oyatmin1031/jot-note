@@ -16,10 +16,12 @@ public final class SettingsModel: ObservableObject {
     public var onLaunchAtLoginChanged: ((Bool) -> Void)?
     public var onThemeChanged: ((AppTheme) -> Void)?
     public var onEditorFontsChanged: ((EditorFontSelection) -> Void)?
+    /// Called before switching to a different Note Folder (Note Windows flush and close here).
+    public var onNoteFolderWillChange: (() -> Void)?
 
     private let preferences: PreferencesStore
     private let folderManager: NoteFolderManager
-    private let activeNoteController: ActiveNoteController
+    private let activeNoteController: NoteController
     private let hotkeyManager: GlobalHotkeyManager
     private let launchAtLoginService: LaunchAtLoginService
     private let folderPicker: (URL) -> URL?
@@ -27,7 +29,7 @@ public final class SettingsModel: ObservableObject {
     public init(
         preferences: PreferencesStore,
         folderManager: NoteFolderManager,
-        activeNoteController: ActiveNoteController,
+        activeNoteController: NoteController,
         hotkeyManager: GlobalHotkeyManager,
         launchAtLoginService: LaunchAtLoginService,
         folderPicker: (() -> URL?)? = nil
@@ -69,6 +71,10 @@ public final class SettingsModel: ObservableObject {
 
     /// Switches to `folderURL`, leaving existing Notes untouched in the old folder and starting a fresh Active Note.
     public func switchNoteFolder(to folderURL: URL) {
+        let current = folderManager.noteFolderURL.standardizedFileURL.resolvingSymlinksInPath()
+        if folderURL.standardizedFileURL.resolvingSymlinksInPath() != current {
+            onNoteFolderWillChange?()
+        }
         do {
             try activeNoteController.switchNoteFolder(to: folderURL)
             noteFolderPath = folderManager.noteFolderURL.path

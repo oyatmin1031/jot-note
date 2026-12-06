@@ -86,7 +86,7 @@ struct ThemeTests {
         #expect(preferences.theme == .system)
 
         let folderManager = NoteFolderManager(preferences: preferences)
-        let activeNote = ActiveNoteController(preferences: preferences, folderManager: folderManager)
+        let activeNote = NoteController(preferences: preferences, folderManager: folderManager)
         let hotkeyManager = GlobalHotkeyManager {}
         let model = SettingsModel(
             preferences: preferences,

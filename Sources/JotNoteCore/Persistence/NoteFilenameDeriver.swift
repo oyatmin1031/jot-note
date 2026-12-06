@@ -16,43 +16,88 @@ public enum NoteFilenameDeriver {
         "\(deriveBaseName(from: text, fallbackDate: fallbackDate)).md"
     }
 
-    /// Derives the sanitized base filename (without `.md` extension) for `text`.
+    /// Derives the sanitized base filename (without `.md` extension) for `text` from its first meaningful line.
+    ///
+    /// Leading YAML frontmatter, fenced code blocks, blank lines, image-only lines and lines with no usable
+    /// characters are skipped; with no meaningful line the result is `Untitled YYYY-MM-DD HH-mm-ss`.
     public static func deriveBaseName(from text: String, fallbackDate: Date = Date()) -> String {
-        let firstLine = extractFirstLine(from: text)
-        let strippedPrefixes = stripMarkdownPrefixes(from: firstLine)
-        let strippedInline = stripInlineMarkdown(from: strippedPrefixes)
-        let sanitizedChars = sanitizeUnsafeCharacters(in: strippedInline)
-        let collapsed = normalizeWhitespace(sanitizedChars)
-        let withoutLeadingDots = stripLeadingDotsAndWhitespace(from: collapsed)
-
-        guard hasValidFilenameContent(withoutLeadingDots) else {
-            return fallbackBaseName(for: fallbackDate)
+        for line in candidateTitleLines(in: text) {
+            if let name = cleanedName(fromMarkdownLine: line) {
+                return name
+            }
         }
+        return fallbackBaseName(for: fallbackDate)
+    }
 
+    /// Sanitizes a user-typed Note Title into a safe base filename, or `nil` if nothing usable remains.
+    public static func sanitizeTitle(_ title: String) -> String? {
+        let withoutExtension = title.lowercased().hasSuffix(".md") ? String(title.dropLast(3)) : title
+        return finalizeName(sanitizeUnsafeCharacters(in: withoutExtension))
+    }
+
+    private static func cleanedName(fromMarkdownLine line: String) -> String? {
+        let strippedPrefixes = stripMarkdownPrefixes(from: line)
+        let strippedInline = stripInlineMarkdown(from: strippedPrefixes)
+        return finalizeName(sanitizeUnsafeCharacters(in: strippedInline))
+    }
+
+    private static func finalizeName(_ sanitized: String) -> String? {
+        let collapsed = normalizeWhitespace(sanitized)
+        let withoutLeadingDots = stripLeadingDotsAndWhitespace(from: collapsed)
+        guard hasValidFilenameContent(withoutLeadingDots) else { return nil }
         let truncated = truncateUTF8ScalarSafe(withoutLeadingDots, maxBytes: maxBaseFilenameUTF8Bytes)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        return hasValidFilenameContent(truncated) ? truncated : nil
+    }
 
-        guard hasValidFilenameContent(truncated) else {
-            return fallbackBaseName(for: fallbackDate)
+    /// Lines eligible to become the title, in order: frontmatter and fenced code blocks are excluded entirely.
+    private static func candidateTitleLines(in text: String) -> [String] {
+        let lines = text.components(separatedBy: .newlines)
+        var index = 0
+        var result: [String] = []
+
+        if let first = lines.first, first.trimmingCharacters(in: .whitespaces) == "---" {
+            guard let close = lines.indices.dropFirst().first(where: {
+                let trimmed = lines[$0].trimmingCharacters(in: .whitespaces)
+                return trimmed == "---" || trimmed == "..."
+            }) else {
+                return [] // Unclosed frontmatter: nothing after it is a title yet.
+            }
+            index = close + 1
         }
-        return truncated
+
+        while index < lines.count {
+            let trimmed = lines[index].trimmingCharacters(in: .whitespaces)
+            if let fence = fenceMarker(in: trimmed) {
+                index += 1
+                while index < lines.count, !lines[index].trimmingCharacters(in: .whitespaces).hasPrefix(fence) {
+                    index += 1
+                }
+                index += 1
+                continue
+            }
+            if !trimmed.isEmpty, !isImageOnly(trimmed) {
+                result.append(lines[index])
+            }
+            index += 1
+        }
+        return result
+    }
+
+    private static func fenceMarker(in trimmedLine: String) -> String? {
+        if trimmedLine.hasPrefix("```") { return "```" }
+        if trimmedLine.hasPrefix("~~~") { return "~~~" }
+        return nil
+    }
+
+    private static func isImageOnly(_ trimmedLine: String) -> Bool {
+        let withoutImages = replacingRegex(#"!\[[^\]]*\]\([^)]*\)"#, in: trimmedLine, with: "")
+        return withoutImages.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     /// Returns the fallback base filename `Untitled YYYY-MM-DD HH-mm-ss` for a given creation date.
     public static func fallbackBaseName(for date: Date) -> String {
         "Untitled \(fallbackTimestampFormatter.string(from: date))"
-    }
-
-    private static func extractFirstLine(from text: String) -> String {
-        var end = text.startIndex
-        while end < text.endIndex {
-            let ch = text[end]
-            if ch == "\n" || ch == "\r" {
-                break
-            }
-            end = text.index(after: end)
-        }
-        return String(text[..<end])
     }
 
     private static func stripMarkdownPrefixes(from line: String) -> String {
