@@ -15,6 +15,7 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
     public var onNewNote: (() -> Void)?
     public var onTogglePin: (() -> Void)?
     public var onDetach: (() -> Void)?
+    public var onToggleTranslucency: (() -> Void)?
     /// Called with the typed title when the user commits a change (`Enter` or focus loss); empty means derived.
     public var onTitleCommitted: ((String) -> Void)?
     /// Called when title editing ends by `Enter` or `Esc`, so the owner can return focus to the editor.
@@ -24,7 +25,9 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
     public let statusLabel: NSTextField
     public let newNoteButton: NSButton
     public let detachButton: NSButton
+    public let translucencyButton: NSButton
     public let pinButton: NSButton
+    private var isCurrentlyTranslucent = false
     private var titleValueAtEditStart: String?
     private var role: NoteHeaderRole = .capturePanel
     private var placeholderText = "Untitled"
@@ -39,6 +42,7 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         self.statusLabel = NSTextField(labelWithString: "")
         self.newNoteButton = NSButton()
         self.detachButton = NSButton()
+        self.translucencyButton = NSButton()
         self.pinButton = NSButton()
         self.separatorView = NSBox()
         super.init(frame: frameRect)
@@ -77,6 +81,7 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         detachSpacingConstraint?.constant = role == .capturePanel ? -4 : 0
         newNoteButton.toolTip = role == .capturePanel ? "New Note (⌘N)" : "New Note Window (⌘N)"
         setPinned(isCurrentlyPinned)
+        setTranslucentWhenInactive(isCurrentlyTranslucent)
     }
 
     private func setPlaceholder(_ text: String) {
@@ -139,6 +144,26 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
             : NSColor.clear.cgColor
     }
 
+    public func setTranslucentWhenInactive(_ isOn: Bool) {
+        isCurrentlyTranslucent = isOn
+        let palette = currentTheme.palette
+        let noun = role == .capturePanel ? "Panel" : "Window"
+        translucencyButton.image = NSImage(
+            systemSymbolName: isOn ? "circle.lefthalf.filled" : "circle",
+            accessibilityDescription: "Translucent When Inactive"
+        )
+        translucencyButton.contentTintColor = isOn ? palette.accent : palette.headerSecondary
+        translucencyButton.toolTip = isOn
+            ? "\(noun) fades when not focused — click to keep it opaque"
+            : "Fade \(noun.lowercased()) when not focused"
+        translucencyButton.setAccessibilityValue(isOn ? "On" : "Off")
+        translucencyButton.wantsLayer = true
+        translucencyButton.layer?.cornerRadius = 5
+        translucencyButton.layer?.backgroundColor = isOn
+            ? palette.accent.withAlphaComponent(0.14).cgColor
+            : NSColor.clear.cgColor
+    }
+
     public func applyTheme(_ theme: AppTheme) {
         currentTheme = theme
         let palette = theme.palette
@@ -151,6 +176,11 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         detachButton.contentTintColor = palette.headerSecondary
         separatorView.fillColor = palette.separator
         setPinned(isCurrentlyPinned)
+        setTranslucentWhenInactive(isCurrentlyTranslucent)
+    }
+
+    @objc private func handleToggleTranslucency() {
+        onToggleTranslucency?()
     }
 
     @objc private func handleNewNote() {
@@ -205,6 +235,13 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
             action: #selector(handleDetach)
         )
         configureHeaderButton(
+            translucencyButton,
+            symbolName: "circle",
+            accessibilityDescription: "Translucent When Inactive",
+            toolTip: "Fade when not focused",
+            action: #selector(handleToggleTranslucency)
+        )
+        configureHeaderButton(
             pinButton,
             symbolName: "pin",
             accessibilityDescription: "Pin Panel",
@@ -222,6 +259,7 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         addSubview(statusLabel)
         addSubview(newNoteButton)
         addSubview(detachButton)
+        addSubview(translucencyButton)
         addSubview(pinButton)
         addSubview(separatorView)
 
@@ -257,7 +295,13 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         ])
 
         let detachWidth = detachButton.widthAnchor.constraint(equalToConstant: 26)
-        let detachSpacing = detachButton.trailingAnchor.constraint(equalTo: pinButton.leadingAnchor, constant: -4)
+        let detachSpacing = detachButton.trailingAnchor.constraint(equalTo: translucencyButton.leadingAnchor, constant: -4)
+        NSLayoutConstraint.activate([
+            translucencyButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            translucencyButton.trailingAnchor.constraint(equalTo: pinButton.leadingAnchor, constant: -4),
+            translucencyButton.widthAnchor.constraint(equalToConstant: 26),
+            translucencyButton.heightAnchor.constraint(equalToConstant: 24)
+        ])
         NSLayoutConstraint.activate([detachWidth, detachSpacing])
         detachWidthConstraint = detachWidth
         detachSpacingConstraint = detachSpacing

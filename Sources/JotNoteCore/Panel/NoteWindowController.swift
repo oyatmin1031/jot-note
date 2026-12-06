@@ -26,6 +26,8 @@ public final class NoteWindowController: NSObject, NSWindowDelegate {
         frame: NSRect,
         fontSize: CGFloat,
         isPinned: Bool,
+        isTranslucentWhenInactive: Bool = false,
+        inactiveOpacity: CGFloat = PreferencesDefaults.inactiveWindowOpacity,
         theme: AppTheme,
         locationStore: ObservableNoteLocationStore,
         noteController: NoteController
@@ -38,6 +40,8 @@ public final class NoteWindowController: NSObject, NSWindowDelegate {
         super.init()
 
         window.delegate = self
+        window.inactiveOpacity = inactiveOpacity
+        window.isTranslucentWhenInactive = isTranslucentWhenInactive
         window.editorView.applyEditorFonts(EditorFonts.selection)
         window.applyTheme(theme)
         binding.bind(noteController)
@@ -58,7 +62,8 @@ public final class NoteWindowController: NSObject, NSWindowDelegate {
             notePath: noteController.noteURL?.path,
             isTitleExplicit: noteController.isTitleExplicit,
             frame: window.frame,
-            isPinned: isPinned
+            isPinned: isPinned,
+            isTranslucentWhenInactive: window.isTranslucentWhenInactive
         )
     }
 
@@ -76,6 +81,19 @@ public final class NoteWindowController: NSObject, NSWindowDelegate {
         NSApplication.shared.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(window.editorView)
+    }
+
+    public var isTranslucentWhenInactive: Bool {
+        window.isTranslucentWhenInactive
+    }
+
+    public func setTranslucentWhenInactive(_ isOn: Bool) {
+        window.isTranslucentWhenInactive = isOn
+        onRecordChanged?(self)
+    }
+
+    public func applyInactiveOpacity(_ opacity: CGFloat) {
+        window.inactiveOpacity = opacity
     }
 
     public func setPinned(_ pinned: Bool) {
@@ -138,6 +156,10 @@ public final class NoteWindowController: NSObject, NSWindowDelegate {
         window.headerView.onTogglePin = { [weak self] in
             guard let self else { return }
             self.setPinned(!self.isPinned)
+        }
+        window.headerView.onToggleTranslucency = { [weak self] in
+            guard let self else { return }
+            self.setTranslucentWhenInactive(!self.isTranslucentWhenInactive)
         }
         window.headerView.onNewNote = { [weak self] in
             self?.onNewNoteWindowRequested?()

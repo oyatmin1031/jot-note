@@ -140,7 +140,12 @@ public final class NoteWindowManager {
             let url = URL(fileURLWithPath: path).standardizedFileURL
             guard folderManager.contains(url), FileManager.default.fileExists(atPath: url.path),
                   window(showing: url) == nil else { continue }
-            let controller = makeWindow(frame: record.frame, isPinned: record.isPinned, locationStore: ObservableNoteLocationStore())
+            let controller = makeWindow(
+                frame: record.frame,
+                isPinned: record.isPinned,
+                isTranslucentWhenInactive: record.isTranslucentWhenInactive,
+                locationStore: ObservableNoteLocationStore()
+            )
             do {
                 try controller.noteController.open(url: url, isTitleExplicit: record.isTitleExplicit)
                 controller.window.orderFront(nil)
@@ -184,14 +189,25 @@ public final class NoteWindowManager {
         windows.forEach { $0.applyEditorFontSize(size) }
     }
 
+    public func applyInactiveOpacity(_ opacity: CGFloat) {
+        windows.forEach { $0.applyInactiveOpacity(opacity) }
+    }
+
     // MARK: Private
 
-    private func makeWindow(frame: NSRect, isPinned: Bool, locationStore: ObservableNoteLocationStore) -> NoteWindowController {
+    private func makeWindow(
+        frame: NSRect,
+        isPinned: Bool,
+        isTranslucentWhenInactive: Bool = false,
+        locationStore: ObservableNoteLocationStore
+    ) -> NoteWindowController {
         let noteController = makeNoteController(locationStore)
         let controller = NoteWindowController(
             frame: frame,
             fontSize: preferences.editorFontSize,
             isPinned: isPinned,
+            isTranslucentWhenInactive: isTranslucentWhenInactive,
+            inactiveOpacity: preferences.inactiveWindowOpacity,
             theme: preferences.theme,
             locationStore: locationStore,
             noteController: noteController

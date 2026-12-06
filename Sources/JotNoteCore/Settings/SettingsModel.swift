@@ -10,12 +10,14 @@ public final class SettingsModel: ObservableObject {
     @Published public private(set) var isLaunchAtLoginEnabled: Bool
     @Published public private(set) var theme: AppTheme
     @Published public private(set) var editorFonts: EditorFontSelection
+    @Published public private(set) var inactiveWindowOpacity: CGFloat
     @Published public private(set) var errorMessage: String?
 
     public var onGlobalShortcutChanged: ((ShortcutSpec) -> Void)?
     public var onLaunchAtLoginChanged: ((Bool) -> Void)?
     public var onThemeChanged: ((AppTheme) -> Void)?
     public var onEditorFontsChanged: ((EditorFontSelection) -> Void)?
+    public var onInactiveWindowOpacityChanged: ((CGFloat) -> Void)?
     /// Called before switching to a different Note Folder (Note Windows flush and close here).
     public var onNoteFolderWillChange: (() -> Void)?
 
@@ -49,6 +51,7 @@ public final class SettingsModel: ObservableObject {
         self.isLaunchAtLoginEnabled = launchAtLoginService.isEnabled
         self.theme = preferences.theme
         self.editorFonts = preferences.editorFonts
+        self.inactiveWindowOpacity = preferences.inactiveWindowOpacity
     }
 
     /// Synchronizes published values with the underlying stores.
@@ -58,6 +61,7 @@ public final class SettingsModel: ObservableObject {
         isLaunchAtLoginEnabled = launchAtLoginService.isEnabled
         theme = preferences.theme
         editorFonts = preferences.editorFonts
+        inactiveWindowOpacity = preferences.inactiveWindowOpacity
         errorMessage = nil
     }
 
@@ -152,6 +156,14 @@ public final class SettingsModel: ObservableObject {
         var fonts = editorFonts
         fonts.codeFamily = family
         applyEditorFonts(fonts)
+    }
+
+    /// Updates and persists how opaque windows set to fade become while not focused (clamped to 20–95%).
+    public func setInactiveWindowOpacity(_ opacity: CGFloat) {
+        let clamped = PreferencesDefaults.clampInactiveOpacity(opacity)
+        preferences.inactiveWindowOpacity = clamped
+        inactiveWindowOpacity = clamped
+        onInactiveWindowOpacityChanged?(clamped)
     }
 
     private func applyEditorFonts(_ fonts: EditorFontSelection) {

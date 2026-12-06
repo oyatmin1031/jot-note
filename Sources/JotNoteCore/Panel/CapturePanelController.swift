@@ -94,6 +94,8 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         super.init()
 
         panel.delegate = self
+        panel.inactiveOpacity = preferences.inactiveWindowOpacity
+        panel.isTranslucentWhenInactive = preferences.isCapturePanelTranslucentWhenInactive
         applyEditorFonts(preferences.editorFonts)
         applyTheme(preferences.theme)
         applyPinnedState()
@@ -168,6 +170,17 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         isPinned.toggle()
     }
 
+    /// Toggles whether the Capture Panel fades when it is not the key window (persisted).
+    public func toggleTranslucentWhenInactive() {
+        let newValue = !panel.isTranslucentWhenInactive
+        preferences.isCapturePanelTranslucentWhenInactive = newValue
+        panel.isTranslucentWhenInactive = newValue
+    }
+
+    public func applyInactiveOpacity(_ opacity: CGFloat) {
+        panel.inactiveOpacity = opacity
+    }
+
     public func zoomIn() {
         setEditorFontSize(preferences.editorFontSize + PreferencesDefaults.editorFontZoomStep)
     }
@@ -215,6 +228,9 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
     private func wireCallbacks() {
         editorView.onEscapeWithoutMarkedText = { [weak self] in
             self?.hide(restorePreviousApp: true)
+        }
+        headerView.onToggleTranslucency = { [weak self] in
+            self?.toggleTranslucentWhenInactive()
         }
         headerView.onDetach = { [weak self] in
             self?.onDetachRequested?()

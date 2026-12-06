@@ -25,6 +25,30 @@ public class NoteEditorPanel: NSPanel {
 
     public let role: NoteHeaderRole
 
+    /// When on, the window fades to `inactiveOpacity` whenever it is not the key window.
+    public var isTranslucentWhenInactive = false {
+        didSet { updateTranslucency() }
+    }
+
+    public var inactiveOpacity: CGFloat = PreferencesDefaults.inactiveWindowOpacity {
+        didSet { updateTranslucency() }
+    }
+
+    public override func becomeKey() {
+        super.becomeKey()
+        updateTranslucency()
+    }
+
+    public override func resignKey() {
+        super.resignKey()
+        updateTranslucency()
+    }
+
+    public func updateTranslucency() {
+        alphaValue = (isTranslucentWhenInactive && !isKeyWindow) ? inactiveOpacity : 1
+        headerView.setTranslucentWhenInactive(isTranslucentWhenInactive)
+    }
+
     public init(
         contentRect: NSRect,
         fontSize: CGFloat = PreferencesDefaults.editorFontSize,

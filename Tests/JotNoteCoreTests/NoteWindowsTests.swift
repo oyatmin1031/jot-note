@@ -346,4 +346,58 @@ struct NoteWindowsTests {
         _ = beta.target?.perform(beta.action, with: beta)
         #expect(shown == [1])
     }
+
+    // MARK: Translucency
+
+    @Test("Windows set to fade use the inactive opacity only while not key")
+    func translucencyAlpha() {
+        let window = NoteWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200))
+        #expect(window.alphaValue == 1)
+        window.inactiveOpacity = 0.4
+        window.isTranslucentWhenInactive = true
+        #expect(!window.isKeyWindow)
+        #expect(abs(window.alphaValue - 0.4) < 0.001)
+        window.isTranslucentWhenInactive = false
+        #expect(window.alphaValue == 1)
+    }
+
+    @Test("Fade toggle persists for the Capture Panel and Note Window records; opacity fans out and clamps")
+    func translucencyPersistence() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+
+        let panelController = CapturePanelController(preferences: fx.preferences)
+        panelController.toggleTranslucentWhenInactive()
+        #expect(fx.preferences.isCapturePanelTranslucentWhenInactive)
+        #expect(panelController.panel.isTranslucentWhenInactive)
+
+        let manager = makeManager(fx)
+        let window = manager.newNoteWindow()
+        window.setTranslucentWhenInactive(true)
+        #expect(fx.preferences.noteWindowRecords.first?.isTranslucentWhenInactive == true)
+        manager.applyInactiveOpacity(0.3)
+        #expect(window.window.inactiveOpacity == 0.3)
+
+        let model = SettingsModel(
+            preferences: fx.preferences,
+            folderManager: fx.folderManager,
+            activeNoteController: fx.makeController(),
+            hotkeyManager: GlobalHotkeyManager(onTrigger: {}),
+            launchAtLoginService: InMemoryLaunchAtLoginService()
+        )
+        var reported: [CGFloat] = []
+        model.onInactiveWindowOpacityChanged = { reported.append($0) }
+        model.setInactiveWindowOpacity(0.05)
+        model.setInactiveWindowOpacity(0.7)
+        #expect(reported == [PreferencesDefaults.minInactiveWindowOpacity, 0.7])
+        #expect(fx.preferences.inactiveWindowOpacity == 0.7)
+    }
+
+    @Test("Window records saved before the fade option decode with fading off")
+    func legacyRecordDecode() throws {
+        let legacy = #"[{"notePath":"/tmp/a.md","isTitleExplicit":true,"frame":[[1,2],[300,200]],"isPinned":false}]"#
+        let records = try JSONDecoder().decode([NoteWindowRecord].self, from: Data(legacy.utf8))
+        #expect(records.first?.isTranslucentWhenInactive == false)
+        #expect(records.first?.notePath == "/tmp/a.md")
+    }
 }

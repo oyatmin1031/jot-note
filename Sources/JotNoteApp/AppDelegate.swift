@@ -84,6 +84,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.panelController.applyEditorFonts(fonts)
             self?.noteWindowManager.applyEditorFonts(fonts)
         }
+        settingsModel.onInactiveWindowOpacityChanged = { [weak self] opacity in
+            self?.panelController.applyInactiveOpacity(opacity)
+            self?.noteWindowManager.applyInactiveOpacity(opacity)
+        }
         settingsModel.onNoteFolderWillChange = { [weak self] in
             self?.noteWindowManager.closeAll()
         }

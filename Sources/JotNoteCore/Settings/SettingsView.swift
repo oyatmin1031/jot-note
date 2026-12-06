@@ -104,6 +104,28 @@ public struct SettingsView: View {
                 }
 
                 GridRow {
+                    Text("Inactive Opacity")
+                        .font(.body)
+                        .gridColumnAlignment(.trailing)
+
+                    HStack(spacing: 10) {
+                        Slider(
+                            value: Binding(
+                                get: { Double(model.inactiveWindowOpacity) },
+                                set: { model.setInactiveWindowOpacity(CGFloat($0)) }
+                            ),
+                            in: Double(PreferencesDefaults.minInactiveWindowOpacity)...Double(PreferencesDefaults.maxInactiveWindowOpacity)
+                        )
+                        .frame(maxWidth: 160)
+                        Text("\(Int((model.inactiveWindowOpacity * 100).rounded()))%")
+                            .font(.body.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 40, alignment: .trailing)
+                    }
+                    .help("How opaque a window set to fade becomes while it isn't focused. Turn fading on per window with the half-circle button in its header.")
+                }
+
+                GridRow {
                     Text("Launch at Login")
                         .font(.body)
                         .gridColumnAlignment(.trailing)
