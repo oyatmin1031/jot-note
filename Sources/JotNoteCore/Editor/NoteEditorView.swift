@@ -289,6 +289,9 @@ open class NoteEditorView: NSTextView {
         if !(layoutManager is LivePreviewLayoutManager) {
             textContainer?.replaceLayoutManager(LivePreviewLayoutManager())
         }
+        if !livePreviewController.extensions.contains(where: { $0 is LatexMathLivePreviewExtension }) {
+            livePreviewController.extensions.append(LatexMathLivePreviewExtension())
+        }
         isRichText = false
         importsGraphics = false
         allowsUndo = true
