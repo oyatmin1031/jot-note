@@ -350,11 +350,40 @@ public final class LivePreviewController {
             return toggleCheckbox(boxRange: checkbox.boxRange, in: textView, preserveSelection: true)
         }
 
+        if let tableMeta = textStorage.attribute(.jotTable, at: characterIndex, effectiveRange: nil) as? JotTableMetadata {
+            guard !textView.hasMarkedText() else { return false }
+            let targetLoc = tableMeta.table.headerCells.first?.trimmedRange.location ?? tableMeta.table.fullRange.location
+            let safeLoc = min(max(0, targetLoc), textStorage.length)
+            textView.setSelectedRange(NSRange(location: safeLoc, length: 0))
+            return true
+        }
+
+        if let footnoteRef = textStorage.attribute(.jotFootnoteReference, at: characterIndex, effectiveRange: nil) as? JotFootnoteReferenceMetadata {
+            guard !textView.hasMarkedText() else { return false }
+            let document = MarkdownDocumentParser.parse(textStorage.string)
+            let tables = GFMTableParser.parse(in: document)
+            let (_, definitions) = GFMFootnoteParser.parse(in: document, tables: tables)
+            guard let target = definitions.first(where: { $0.id == footnoteRef.id }) else {
+                return false
+            }
+            let targetLoc = min(max(0, target.contentRange.location), textStorage.length)
+            textView.setSelectedRange(NSRange(location: targetLoc, length: 0))
+            textView.scrollRangeToVisible(target.lineRange)
+            return true
+        }
+
         if let url = textStorage.attribute(.jotLinkURL, at: characterIndex, effectiveRange: nil) as? URL {
             let isInactiveLink = textStorage.attribute(.link, at: characterIndex, effectiveRange: nil) != nil
             if isInactiveLink || modifierFlags.contains(.command) {
                 return urlOpener(url)
             }
+        }
+
+        if let math = textStorage.attribute(.jotMathExpression, at: characterIndex, effectiveRange: nil) as? JotMathExpressionAttribute {
+            guard !textView.hasMarkedText() else { return false }
+            let target = min(max(0, math.span.contentRange.location), textStorage.length)
+            textView.setSelectedRange(NSRange(location: target, length: 0))
+            return true
         }
         return false
     }
