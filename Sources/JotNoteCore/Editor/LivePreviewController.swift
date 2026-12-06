@@ -1,0 +1,403 @@
+import AppKit
+
+/// Applies Obsidian-style inline live preview attributes to `NSTextStorage` while keeping `string` pure Markdown.
+@MainActor
+public final class LivePreviewStyler {
+    private static let hiddenFont = NSFont.systemFont(ofSize: 0.01)
+    private static let headingScales: [Int: (scale: CGFloat, weight: NSFont.Weight)] = [
+        1: (1.65, .bold),
+        2: (1.40, .bold),
+        3: (1.22, .semibold),
+        4: (1.12, .semibold),
+        5: (1.05, .medium),
+        6: (1.00, .medium)
+    ]
+
+    public func apply(
+        to textStorage: NSTextStorage,
+        document: MarkdownParsedDocument,
+        activeRange: NSRange,
+        baseFontSize: CGFloat,
+        extensions: [LivePreviewExtension] = []
+    ) {
+        let fullRange = NSRange(location: 0, length: textStorage.length)
+        guard fullRange.length > 0 else { return }
+
+        let baseFont = NSFont.systemFont(ofSize: baseFontSize)
+        let defaultParagraphStyle = NSParagraphStyle.default
+
+        textStorage.beginEditing()
+        defer { textStorage.endEditing() }
+
+        resetBaseAttributes(in: textStorage, range: fullRange, baseFont: baseFont, paragraphStyle: defaultParagraphStyle)
+
+        for heading in document.headings where !isRangeActive(heading.lineRange, activeRange: activeRange) {
+            applyHeading(heading, to: textStorage, baseFontSize: baseFontSize)
+        }
+
+        for block in document.fencedCodeBlocks where !isRangeActive(block.fullRange, activeRange: activeRange) {
+            applyFencedCodeBlock(block, to: textStorage, baseFontSize: baseFontSize)
+        }
+
+        for hr in document.horizontalRules where !isRangeActive(hr.lineRange, activeRange: activeRange) {
+            applyHorizontalRule(hr, to: textStorage, baseFontSize: baseFontSize)
+        }
+
+        for quote in document.blockquotes where !isRangeActive(quote.lineRange, activeRange: activeRange) {
+            applyBlockquote(quote, to: textStorage)
+        }
+
+        for item in document.listItems where !isRangeActive(item.lineRange, activeRange: activeRange) {
+            applyListItem(item, to: textStorage)
+        }
+
+        for span in document.inlineSpans where !isRangeActive(span.fullRange, activeRange: activeRange) {
+            applyInlineSpan(span, to: textStorage)
+        }
+
+        for link in document.links {
+            let active = isRangeActive(link.fullRange, activeRange: activeRange)
+            applyLink(link, isActive: active, to: textStorage)
+        }
+
+        for ext in extensions {
+            ext.applyAdditionalPreview(
+                to: textStorage,
+                document: document,
+                activeRange: activeRange,
+                baseFontSize: baseFontSize
+            )
+        }
+    }
+
+    private func resetBaseAttributes(
+        in textStorage: NSTextStorage,
+        range: NSRange,
+        baseFont: NSFont,
+        paragraphStyle: NSParagraphStyle
+    ) {
+        textStorage.setAttributes(
+            [
+                .font: baseFont,
+                .foregroundColor: NSColor.textColor,
+                .paragraphStyle: paragraphStyle
+            ],
+            range: range
+        )
+    }
+
+    private func applyHeading(
+        _ heading: MarkdownParsedDocument.Heading,
+        to textStorage: NSTextStorage,
+        baseFontSize: CGFloat
+    ) {
+        hideSyntax(in: heading.markerRange, of: textStorage)
+
+        let spec = Self.headingScales[heading.level] ?? (1.0, .semibold)
+        let headingFont = NSFont.systemFont(ofSize: (baseFontSize * spec.scale).rounded(), weight: spec.weight)
+        let contentColor: NSColor = heading.level == 6 ? .secondaryLabelColor : .textColor
+
+        if heading.contentRange.length > 0 {
+            textStorage.addAttributes(
+                [
+                    .font: headingFont,
+                    .foregroundColor: contentColor
+                ],
+                range: heading.contentRange
+            )
+        }
+    }
+
+    private func applyFencedCodeBlock(
+        _ block: MarkdownParsedDocument.FencedCodeBlock,
+        to textStorage: NSTextStorage,
+        baseFontSize: CGFloat
+    ) {
+        hideSyntax(in: block.openFenceRange, of: textStorage)
+        if let closeFence = block.closeFenceRange {
+            hideSyntax(in: closeFence, of: textStorage)
+        }
+
+        let monoSize = max(10, (baseFontSize * 0.93).rounded())
+        let monoFont = NSFont.monospacedSystemFont(ofSize: monoSize, weight: .regular)
+        let blockTint = NSColor.labelColor.withAlphaComponent(0.06)
+
+        for contentLine in block.contentLineRanges where contentLine.length > 0 {
+            textStorage.addAttributes(
+                [
+                    .font: monoFont,
+                    .backgroundColor: blockTint,
+                    .jotCodeBackground: true
+                ],
+                range: contentLine
+            )
+        }
+    }
+
+    private func applyHorizontalRule(
+        _ hr: MarkdownParsedDocument.HorizontalRule,
+        to textStorage: NSTextStorage,
+        baseFontSize: CGFloat
+    ) {
+        hideSyntax(in: hr.lineRange, of: textStorage)
+        let style = NSMutableParagraphStyle()
+        style.minimumLineHeight = (baseFontSize * 1.35).rounded()
+        textStorage.addAttributes(
+            [
+                .jotHorizontalRule: true,
+                .paragraphStyle: style
+            ],
+            range: hr.lineRange
+        )
+    }
+
+    private func applyBlockquote(
+        _ quote: MarkdownParsedDocument.BlockquoteLine,
+        to textStorage: NSTextStorage
+    ) {
+        hideSyntax(in: quote.markerRange, of: textStorage)
+        let indent = CGFloat(quote.depth) * 14
+        let style = NSMutableParagraphStyle()
+        style.firstLineHeadIndent = indent
+        style.headIndent = indent
+
+        textStorage.addAttributes(
+            [
+                .paragraphStyle: style,
+                .jotBlockquoteDepth: quote.depth
+            ],
+            range: quote.lineRange
+        )
+        if quote.contentRange.length > 0 {
+            textStorage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: quote.contentRange)
+        }
+    }
+
+    private func applyListItem(
+        _ item: MarkdownParsedDocument.ListItem,
+        to textStorage: NSTextStorage
+    ) {
+        let baseIndent = CGFloat(item.indentColumns) * 8 + 4
+        let style = NSMutableParagraphStyle()
+        style.firstLineHeadIndent = baseIndent
+        style.headIndent = baseIndent + 18
+
+        textStorage.addAttribute(.paragraphStyle, value: style, range: item.lineRange)
+
+        switch item.kind {
+        case .unordered:
+            hideSyntax(in: item.glyphRange, of: textStorage)
+            textStorage.addAttribute(.jotBullet, value: true, range: item.glyphRange)
+        case .ordered:
+            textStorage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: item.markerRange)
+        case let .checkbox(checked, boxRange):
+            hideSyntax(in: item.glyphRange, of: textStorage)
+            let metadata = JotCheckboxMetadata(isChecked: checked, boxRange: boxRange, lineRange: item.lineRange)
+            textStorage.addAttribute(.jotCheckbox, value: metadata, range: item.markerRange)
+            if checked, item.contentRange.length > 0 {
+                textStorage.addAttributes(
+                    [
+                        .foregroundColor: NSColor.secondaryLabelColor,
+                        .strikethroughStyle: NSUnderlineStyle.single.rawValue
+                    ],
+                    range: item.contentRange
+                )
+            }
+        }
+    }
+
+    private func applyLink(
+        _ link: MarkdownParsedDocument.LinkSpan,
+        isActive: Bool,
+        to textStorage: NSTextStorage
+    ) {
+        if let url = link.url {
+            textStorage.addAttribute(.jotLinkURL, value: url, range: link.fullRange)
+        }
+        guard !isActive else { return }
+
+        hideSyntax(in: link.openBracketRange, of: textStorage)
+        hideSyntax(in: link.closeAndURLRange, of: textStorage)
+
+        guard link.textRange.length > 0 else { return }
+        var attributes: [NSAttributedString.Key: Any] = [
+            .foregroundColor: NSColor.linkColor,
+            .underlineStyle: NSUnderlineStyle.single.rawValue
+        ]
+        if let url = link.url {
+            attributes[.link] = url
+        }
+        textStorage.addAttributes(attributes, range: link.textRange)
+    }
+
+    private func applyInlineSpan(
+        _ span: MarkdownParsedDocument.InlineSpan,
+        to textStorage: NSTextStorage
+    ) {
+        hideSyntax(in: span.openMarkerRange, of: textStorage)
+        hideSyntax(in: span.closeMarkerRange, of: textStorage)
+
+        guard span.contentRange.length > 0 else { return }
+        switch span.kind {
+        case .bold:
+            addFontTrait(.boldFontMask, in: span.contentRange, of: textStorage)
+        case .italic:
+            addFontTrait(.italicFontMask, in: span.contentRange, of: textStorage)
+        case .strikethrough:
+            textStorage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: span.contentRange)
+        case .inlineCode:
+            applyInlineCodeStyle(in: span.contentRange, of: textStorage)
+        }
+    }
+
+    private func addFontTrait(_ trait: NSFontTraitMask, in range: NSRange, of textStorage: NSTextStorage) {
+        textStorage.enumerateAttribute(.font, in: range, options: []) { value, subrange, _ in
+            guard let existingFont = value as? NSFont else { return }
+            let converted = NSFontManager.shared.convert(existingFont, toHaveTrait: trait)
+            textStorage.addAttribute(.font, value: converted, range: subrange)
+        }
+    }
+
+    private func applyInlineCodeStyle(in range: NSRange, of textStorage: NSTextStorage) {
+        let codeTint = NSColor.labelColor.withAlphaComponent(0.08)
+        textStorage.enumerateAttribute(.font, in: range, options: []) { value, subrange, _ in
+            let currentSize = (value as? NSFont)?.pointSize ?? PreferencesDefaults.editorFontSize
+            let monoSize = max(10, (currentSize * 0.93).rounded())
+            let monoFont = NSFont.monospacedSystemFont(ofSize: monoSize, weight: .regular)
+            textStorage.addAttributes(
+                [
+                    .font: monoFont,
+                    .backgroundColor: codeTint,
+                    .jotCodeBackground: true
+                ],
+                range: subrange
+            )
+        }
+    }
+
+    private func hideSyntax(in range: NSRange, of textStorage: NSTextStorage) {
+        guard range.length > 0 else { return }
+        textStorage.addAttributes(
+            [
+                .font: Self.hiddenFont,
+                .foregroundColor: NSColor.clear,
+                .jotSyntaxHidden: true
+            ],
+            range: range
+        )
+    }
+
+    private func isRangeActive(_ targetRange: NSRange, activeRange: NSRange) -> Bool {
+        if activeRange.length == 0 {
+            return NSLocationInRange(activeRange.location, targetRange)
+                || activeRange.location == NSMaxRange(targetRange)
+        }
+        if targetRange.length == 0 {
+            return NSLocationInRange(targetRange.location, activeRange)
+        }
+        return NSIntersectionRange(targetRange, activeRange).length > 0
+    }
+}
+
+/// Coordinates live-preview parsing, styling, IME guarding, and interactive click/command handlers for `NoteEditorView`.
+@MainActor
+public final class LivePreviewController {
+    public var baseFontSize: CGFloat
+    public var extensions: [LivePreviewExtension] = []
+    public var urlOpener: (URL) -> Bool
+
+    private let styler = LivePreviewStyler()
+    public private(set) var latestDocument = MarkdownParsedDocument(text: "", lines: [], headings: [])
+    public private(set) var latestActiveRange = NSRange(location: 0, length: 0)
+
+    public init(
+        baseFontSize: CGFloat = PreferencesDefaults.editorFontSize,
+        urlOpener: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }
+    ) {
+        self.baseFontSize = baseFontSize
+        self.urlOpener = urlOpener
+    }
+
+    public func applyIfAllowed(to textView: NSTextView) {
+        guard !textView.hasMarkedText(), let textStorage = textView.textStorage else { return }
+        let document = MarkdownDocumentParser.parse(textStorage.string)
+        let active = MarkdownDocumentParser.activeRange(for: textView.selectedRange(), in: document)
+        latestDocument = document
+        latestActiveRange = active
+
+        styler.apply(
+            to: textStorage,
+            document: document,
+            activeRange: active,
+            baseFontSize: baseFontSize,
+            extensions: extensions
+        )
+    }
+
+    /// Handles clicks on inactive checkboxes, inactive links (single click), and active links (`Cmd+Click`).
+    public func handleInteractionClick(
+        at characterIndex: Int,
+        modifierFlags: NSEvent.ModifierFlags,
+        in textView: NSTextView
+    ) -> Bool {
+        guard let textStorage = textView.textStorage,
+              characterIndex >= 0,
+              characterIndex < textStorage.length else {
+            return false
+        }
+
+        if let checkbox = textStorage.attribute(.jotCheckbox, at: characterIndex, effectiveRange: nil) as? JotCheckboxMetadata {
+            return toggleCheckbox(boxRange: checkbox.boxRange, in: textView, preserveSelection: true)
+        }
+
+        if let url = textStorage.attribute(.jotLinkURL, at: characterIndex, effectiveRange: nil) as? URL {
+            let isInactiveLink = textStorage.attribute(.link, at: characterIndex, effectiveRange: nil) != nil
+            if isInactiveLink || modifierFlags.contains(.command) {
+                return urlOpener(url)
+            }
+        }
+        return false
+    }
+
+    /// Toggles the task checkbox (`[ ]` <-> `[x]`) on the current cursor line (for `Cmd+Enter`).
+    @discardableResult
+    public func toggleCheckboxOnCurrentLine(in textView: NSTextView) -> Bool {
+        guard !textView.hasMarkedText() else { return false }
+        let document = MarkdownDocumentParser.parse(textView.string)
+        let caret = textView.selectedRange().location
+
+        for item in document.listItems {
+            let onLine = NSLocationInRange(caret, item.lineRange) || caret == NSMaxRange(item.lineRange)
+            guard onLine, case let .checkbox(_, boxRange) = item.kind else { continue }
+            return toggleCheckbox(boxRange: boxRange, in: textView, preserveSelection: true)
+        }
+        return false
+    }
+
+    private func toggleCheckbox(boxRange: NSRange, in textView: NSTextView, preserveSelection: Bool) -> Bool {
+        guard !textView.hasMarkedText(), let textStorage = textView.textStorage else { return false }
+        let charRange = NSRange(location: boxRange.location + 1, length: 1)
+        guard NSMaxRange(charRange) <= textStorage.length else { return false }
+
+        let nsText = textStorage.string as NSString
+        let currentChar = nsText.substring(with: charRange)
+        let replacement = (currentChar == "x" || currentChar == "X") ? " " : "x"
+
+        let savedSelection = textView.selectedRange()
+        guard textView.shouldChangeText(in: charRange, replacementString: replacement) else {
+            return false
+        }
+        textStorage.replaceCharacters(in: charRange, with: replacement)
+        textView.didChangeText()
+
+        if preserveSelection {
+            let maxLen = (textView.string as NSString).length
+            let clamped = NSRange(
+                location: min(savedSelection.location, maxLen),
+                length: min(savedSelection.length, max(0, maxLen - min(savedSelection.location, maxLen)))
+            )
+            textView.setSelectedRange(clamped)
+        }
+        return true
+    }
+}
