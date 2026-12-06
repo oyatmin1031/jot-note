@@ -24,6 +24,7 @@ open class NoteEditorView: NSTextView {
     /// Installed image live-preview extension when configured for a Note Folder.
     public private(set) var imageLivePreviewExtension: ImageLivePreviewExtension?
 
+    private var tableFootnoteExtension: GFMTableFootnoteExtension?
     private var isApplyingLivePreview = false
     private var isUnmarkingText = false
 
@@ -128,7 +129,16 @@ open class NoteEditorView: NSTextView {
         isApplyingLivePreview = true
         defer { isApplyingLivePreview = false }
         livePreviewController.applyIfAllowed(to: self)
+        tableFootnoteExtension?.syncTableOverlayFrames()
         onLivePreviewPassRequested?(self)
+    }
+
+    open override func layout() {
+        super.layout()
+        guard !hasMarkedText(), !isApplyingLivePreview else { return }
+        isApplyingLivePreview = true
+        defer { isApplyingLivePreview = false }
+        tableFootnoteExtension?.handleLayoutChange(in: self)
     }
 
     /// Handles interactive live-preview clicks (links, checkboxes) at a UTF-16 character offset.
@@ -521,6 +531,7 @@ open class NoteEditorView: NSTextView {
             isApplyingLivePreview = true
             defer { isApplyingLivePreview = false }
             livePreviewController.applyIfAllowed(to: self)
+            tableFootnoteExtension?.syncTableOverlayFrames()
         }
     }
 
@@ -553,6 +564,11 @@ open class NoteEditorView: NSTextView {
             NSPasteboard.PasteboardType("org.webmproject.webp"),
             NSPasteboard.PasteboardType("public.heic")
         ])
+        let tableFootnote = GFMTableFootnoteExtension(editorView: self)
+        tableFootnoteExtension = tableFootnote
+        if !livePreviewController.extensions.contains(where: { $0 is GFMTableFootnoteExtension }) {
+            livePreviewController.extensions.append(tableFootnote)
+        }
         applyEditorFontSize(PreferencesDefaults.editorFontSize)
     }
 }

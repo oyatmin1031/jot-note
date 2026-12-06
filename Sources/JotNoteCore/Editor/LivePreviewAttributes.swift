@@ -11,6 +11,9 @@ public extension NSAttributedString.Key {
     static let jotCodeBackground = NSAttributedString.Key("jotnote.codeBackground")
     static let jotImage = NSAttributedString.Key("jotnote.image")
     static let jotMathExpression = NSAttributedString.Key("jotnote.mathExpression")
+    static let jotTable = NSAttributedString.Key("jotnote.table")
+    static let jotFootnoteReference = NSAttributedString.Key("jotnote.footnoteReference")
+    static let jotFootnoteDefinition = NSAttributedString.Key("jotnote.footnoteDefinition")
 }
 
 /// Metadata attached to a task-list checkbox range for hit-testing and custom rendering.
