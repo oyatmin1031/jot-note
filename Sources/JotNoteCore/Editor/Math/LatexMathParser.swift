@@ -41,29 +41,27 @@ public struct LatexMathSpan: Equatable, Sendable {
     }
 }
 
-/// Scans a `MarkdownParsedDocument` for inline (`$...$`) and display (`$$...$$`) LaTeX math,
+/// Scans a `ParsedMarkdownNote` for inline (`$...$`) and display (`$$...$$`) LaTeX math,
 /// ignoring fenced code blocks, inline code spans, escaped `\$`, and currency expressions.
 public enum LatexMathParser {
     private static let dollar: UInt16 = 0x24
     private static let backslash: UInt16 = 0x5C
 
-    public static func parse(in document: MarkdownParsedDocument) -> [LatexMathSpan] {
-        let nsText = document.text as NSString
-        let utf16 = Array(document.text.utf16)
+    public static func parse(in note: ParsedMarkdownNote) -> [LatexMathSpan] {
+        let nsText = note.text as NSString
+        let utf16 = Array(note.text.utf16)
         guard !utf16.isEmpty else { return [] }
 
-        let fencedRanges = document.fencedCodeBlocks.map(\.fullRange)
-        let inlineCodeRanges = document.inlineSpans
-            .filter { $0.kind == .inlineCode }
-            .map(\.fullRange)
+        let fencedRanges = MarkdownCodeExclusion.fencedCodeRanges(in: note)
+        let inlineCodeRanges = MarkdownCodeExclusion.inlineCodeRanges(in: note)
 
         var spans: [LatexMathSpan] = []
         var occupiedByDisplay: [NSRange] = []
 
         var pendingOpenOffset: Int?
 
-        for lineRange in document.lines {
-            if overlapsAny(lineRange, in: fencedRanges) {
+        for lineRange in note.lines {
+            if MarkdownCodeExclusion.overlapsAny(lineRange, in: fencedRanges) {
                 pendingOpenOffset = nil
                 continue
             }
@@ -123,7 +121,7 @@ public enum LatexMathParser {
         }
 
         let inlineExcluded = inlineCodeRanges + occupiedByDisplay
-        for lineRange in document.lines where !overlapsAny(lineRange, in: fencedRanges) {
+        for lineRange in note.lines where !MarkdownCodeExclusion.overlapsAny(lineRange, in: fencedRanges) {
             let lineInline = parseInlineSpans(
                 in: utf16,
                 nsText: nsText,
@@ -150,7 +148,7 @@ public enum LatexMathParser {
         guard i + 1 < end,
               utf16[i] == dollar,
               utf16[i + 1] == dollar,
-              !isInsideAny(i, ranges: excluded) else {
+              !MarkdownCodeExclusion.isIndex(i, insideAny: excluded) else {
             return nil
         }
         if i + 2 < end, utf16[i + 2] == dollar {
@@ -194,7 +192,7 @@ public enum LatexMathParser {
         var cursor = lineStart
 
         while cursor + 1 < lineEnd {
-            if let skipTo = skipEndIfInside(cursor, ranges: excluded) {
+            if let skipTo = MarkdownCodeExclusion.skipEndIfExcluded(at: cursor, excluded: excluded) {
                 cursor = skipTo
                 continue
             }
@@ -243,7 +241,7 @@ public enum LatexMathParser {
         var i = lineStart
 
         while i < lineEnd {
-            if let skipTo = skipEndIfInside(i, ranges: excluded) {
+            if let skipTo = MarkdownCodeExclusion.skipEndIfExcluded(at: i, excluded: excluded) {
                 i = skipTo
                 continue
             }
@@ -272,7 +270,7 @@ public enum LatexMathParser {
             var j = contentStart
             var matched = false
             while j < lineEnd {
-                if let skipTo = skipEndIfInside(j, ranges: excluded) {
+                if let skipTo = MarkdownCodeExclusion.skipEndIfExcluded(at: j, excluded: excluded) {
                     j = skipTo
                     continue
                 }
@@ -323,7 +321,7 @@ public enum LatexMathParser {
         let end = NSMaxRange(range)
         var i = range.location
         while i + 1 < end {
-            if let skipTo = skipEndIfInside(i, ranges: excluded) {
+            if let skipTo = MarkdownCodeExclusion.skipEndIfExcluded(at: i, excluded: excluded) {
                 i = skipTo
                 continue
             }
@@ -362,33 +360,6 @@ public enum LatexMathParser {
             closeMarkerRange: NSRange(location: closeStart, length: 2),
             latex: nsText.substring(with: contentRange)
         )
-    }
-
-    private static func overlapsAny(_ target: NSRange, in ranges: [NSRange]) -> Bool {
-        for range in ranges {
-            if target.length == 0 {
-                if NSLocationInRange(target.location, range) {
-                    return true
-                }
-            } else if NSIntersectionRange(target, range).length > 0 {
-                return true
-            }
-        }
-        return false
-    }
-
-    private static func isInsideAny(_ index: Int, ranges: [NSRange]) -> Bool {
-        for range in ranges where NSLocationInRange(index, range) {
-            return true
-        }
-        return false
-    }
-
-    private static func skipEndIfInside(_ index: Int, ranges: [NSRange]) -> Int? {
-        for range in ranges where NSLocationInRange(index, range) {
-            return NSMaxRange(range)
-        }
-        return nil
     }
 
     private static func isWhitespaceOnly(in utf16: [UInt16], range: NSRange) -> Bool {

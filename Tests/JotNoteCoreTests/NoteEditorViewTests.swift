@@ -77,4 +77,41 @@ struct NoteEditorViewTests {
         #expect(editor.string == "# Titleㄱ")
         #expect(livePreviewPassCount == 1)
     }
+
+    @Test("unmarkText invokes onIMECompositionDidEnd once when committing marked text and avoids duplicates on cancelOperation")
+    func imeCompositionDidEndCallback() {
+        let editor = NoteEditorView(frame: NSRect(x: 0, y: 0, width: 500, height: 350))
+        var endCount = 0
+        editor.onIMECompositionDidEnd = {
+            endCount += 1
+        }
+
+        // Calling unmarkText with no active marked text does not emit.
+        editor.unmarkText()
+        #expect(endCount == 0)
+
+        // Start marked text and commit via unmarkText -> emits once.
+        editor.setMarkedText(
+            "한",
+            selectedRange: NSRange(location: 1, length: 0),
+            replacementRange: NSRange(location: 0, length: 0)
+        )
+        #expect(editor.hasMarkedText())
+        editor.unmarkText()
+        #expect(editor.hasMarkedText() == false)
+        #expect(endCount == 1)
+
+        // Canceling active marked text emits at most once (no duplicate call).
+        editor.setMarkedText(
+            "글",
+            selectedRange: NSRange(location: 1, length: 0),
+            replacementRange: NSRange(location: 1, length: 0)
+        )
+        editor.cancelOperation(nil)
+        #expect(editor.hasMarkedText() == false)
+        #expect(endCount <= 2)
+        let afterCancelCount = endCount
+        editor.unmarkText()
+        #expect(endCount == afterCancelCount)
+    }
 }

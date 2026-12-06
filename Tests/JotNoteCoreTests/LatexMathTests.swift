@@ -23,7 +23,7 @@ struct LatexMathTests {
         ```
         """
 
-        let doc = MarkdownDocumentParser.parse(markdown)
+        let doc = MarkdownNoteParser.parse(markdown)
         let spans = LatexMathParser.parse(in: doc)
         let ns = markdown as NSString
 
@@ -48,7 +48,7 @@ struct LatexMathTests {
     @Test("Slice 1b: Single-line standalone $$...$$ is marked standalone block")
     func standaloneSingleLineDisplayMath() {
         let markdown = "Intro\n  $$\\int_0^1 x\\,dx$$\nOutro"
-        let doc = MarkdownDocumentParser.parse(markdown)
+        let doc = MarkdownNoteParser.parse(markdown)
         let spans = LatexMathParser.parse(in: doc)
 
         #expect(spans.count == 1)

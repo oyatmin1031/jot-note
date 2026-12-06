@@ -25,7 +25,7 @@ struct TableFootnoteTests {
         just text
         """
 
-        let document = MarkdownDocumentParser.parse(markdown)
+        let document = MarkdownNoteParser.parse(markdown)
         let tables = GFMTableParser.parse(in: document)
 
         #expect(tables.count == 1)
@@ -125,11 +125,13 @@ struct TableFootnoteTests {
         editor.setSelectedRange(NSRange(location: outroRange.location, length: 0))
         #expect(editor.subviews.compactMap { $0 as? TableOverlayView }.count == 1)
 
-        // IME marked text guard: while composing, requesting live preview does NOT hide/re-render
+        // IME marked text guard: while composing, requesting live preview or layout change does NOT hide/re-render
         editor.setSelectedRange(NSRange(location: headerLoc, length: 0))
         #expect(editor.subviews.compactMap { $0 as? TableOverlayView }.isEmpty)
         editor.setMarkedText("한", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: outroRange.location, length: 0))
         editor.requestLivePreviewPassIfAllowed()
+        editor.frame = NSRect(x: 0, y: 0, width: 640, height: 420)
+        editor.layoutSubtreeIfNeeded()
         #expect(editor.subviews.compactMap { $0 as? TableOverlayView }.isEmpty)
         editor.unmarkText()
     }

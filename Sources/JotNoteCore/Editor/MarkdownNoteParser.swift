@@ -1,7 +1,7 @@
 import Foundation
 
-/// Parsed representation of a Markdown document in UTF-16 `NSRange` coordinates matching `NSTextStorage`.
-public struct MarkdownParsedDocument: Sendable {
+/// Parsed representation of a Markdown Note in UTF-16 `NSRange` coordinates matching `NSTextStorage`.
+public struct ParsedMarkdownNote: Sendable {
     public struct Heading: Equatable, Sendable {
         public let level: Int
         public let lineRange: NSRange
@@ -101,7 +101,7 @@ public struct MarkdownParsedDocument: Sendable {
 }
 
 /// Pure Foundation Markdown parser producing UTF-16 `NSRange` tokens for live preview and active-region detection.
-public enum MarkdownDocumentParser {
+public enum MarkdownNoteParser {
     private struct PendingFence {
         let fenceChar: UInt16
         let fenceCount: Int
@@ -110,17 +110,17 @@ public enum MarkdownDocumentParser {
         var contentLineRanges: [NSRange] = []
     }
 
-    public static func parse(_ text: String) -> MarkdownParsedDocument {
+    public static func parse(_ text: String) -> ParsedMarkdownNote {
         let nsText = text as NSString
         let utf16 = Array(text.utf16)
         let lines = lineRanges(in: nsText)
-        var headings: [MarkdownParsedDocument.Heading] = []
-        var fencedCodeBlocks: [MarkdownParsedDocument.FencedCodeBlock] = []
-        var listItems: [MarkdownParsedDocument.ListItem] = []
-        var blockquotes: [MarkdownParsedDocument.BlockquoteLine] = []
-        var horizontalRules: [MarkdownParsedDocument.HorizontalRule] = []
-        var inlineSpans: [MarkdownParsedDocument.InlineSpan] = []
-        var links: [MarkdownParsedDocument.LinkSpan] = []
+        var headings: [ParsedMarkdownNote.Heading] = []
+        var fencedCodeBlocks: [ParsedMarkdownNote.FencedCodeBlock] = []
+        var listItems: [ParsedMarkdownNote.ListItem] = []
+        var blockquotes: [ParsedMarkdownNote.BlockquoteLine] = []
+        var horizontalRules: [ParsedMarkdownNote.HorizontalRule] = []
+        var inlineSpans: [ParsedMarkdownNote.InlineSpan] = []
+        var links: [ParsedMarkdownNote.LinkSpan] = []
         var pendingFence: PendingFence?
 
         for lineRange in lines {
@@ -129,7 +129,7 @@ public enum MarkdownDocumentParser {
                     let fullStart = fence.openFenceRange.location
                     let fullEnd = NSMaxRange(lineRange)
                     fencedCodeBlocks.append(
-                        MarkdownParsedDocument.FencedCodeBlock(
+                        ParsedMarkdownNote.FencedCodeBlock(
                             fullRange: NSRange(location: fullStart, length: fullEnd - fullStart),
                             openFenceRange: fence.openFenceRange,
                             closeFenceRange: lineRange,
@@ -151,7 +151,7 @@ public enum MarkdownDocumentParser {
             }
 
             if isHorizontalRule(in: utf16, lineRange: lineRange) {
-                horizontalRules.append(MarkdownParsedDocument.HorizontalRule(lineRange: lineRange))
+                horizontalRules.append(ParsedMarkdownNote.HorizontalRule(lineRange: lineRange))
                 continue
             }
 
@@ -180,7 +180,7 @@ public enum MarkdownDocumentParser {
             let fullStart = fence.openFenceRange.location
             let fullEnd = fence.contentLineRanges.last.map { NSMaxRange($0) } ?? NSMaxRange(fence.openFenceRange)
             fencedCodeBlocks.append(
-                MarkdownParsedDocument.FencedCodeBlock(
+                ParsedMarkdownNote.FencedCodeBlock(
                     fullRange: NSRange(location: fullStart, length: fullEnd - fullStart),
                     openFenceRange: fence.openFenceRange,
                     closeFenceRange: nil,
@@ -190,7 +190,7 @@ public enum MarkdownDocumentParser {
             )
         }
 
-        return MarkdownParsedDocument(
+        return ParsedMarkdownNote(
             text: text,
             lines: lines,
             headings: headings,
@@ -204,8 +204,8 @@ public enum MarkdownDocumentParser {
     }
 
     /// Computes the active UTF-16 range covering all lines (and fenced blocks) intersecting `selectedRange`.
-    public static func activeRange(for selectedRange: NSRange, in document: MarkdownParsedDocument) -> NSRange {
-        let nsText = document.text as NSString
+    public static func activeRange(for selectedRange: NSRange, in note: ParsedMarkdownNote) -> NSRange {
+        let nsText = note.text as NSString
         let clampedLocation = min(max(0, selectedRange.location), nsText.length)
         let clampedLength = min(max(0, selectedRange.length), nsText.length - clampedLocation)
         let clamped = NSRange(location: clampedLocation, length: clampedLength)
@@ -215,7 +215,7 @@ public enum MarkdownDocumentParser {
         }
 
         var active = nsText.lineRange(for: clamped)
-        for block in document.fencedCodeBlocks {
+        for block in note.fencedCodeBlocks {
             let blockLineSpan = nsText.lineRange(for: block.fullRange)
             let intersects = clamped.length == 0
                 ? (NSLocationInRange(clamped.location, block.fullRange) || clamped.location == NSMaxRange(block.fullRange))
@@ -320,7 +320,7 @@ public enum MarkdownDocumentParser {
         return true
     }
 
-    private static func parseHeading(in utf16: [UInt16], lineRange: NSRange) -> MarkdownParsedDocument.Heading? {
+    private static func parseHeading(in utf16: [UInt16], lineRange: NSRange) -> ParsedMarkdownNote.Heading? {
         guard lineRange.length > 0 else { return nil }
         let start = lineRange.location
         let end = NSMaxRange(lineRange)
@@ -346,7 +346,7 @@ public enum MarkdownDocumentParser {
 
         let markerRange = NSRange(location: start, length: index - start)
         let contentRange = NSRange(location: index, length: end - index)
-        return MarkdownParsedDocument.Heading(
+        return ParsedMarkdownNote.Heading(
             level: hashCount,
             lineRange: lineRange,
             markerRange: markerRange,
@@ -381,7 +381,7 @@ public enum MarkdownDocumentParser {
         return count >= 3
     }
 
-    private static func parseBlockquote(in utf16: [UInt16], lineRange: NSRange) -> MarkdownParsedDocument.BlockquoteLine? {
+    private static func parseBlockquote(in utf16: [UInt16], lineRange: NSRange) -> ParsedMarkdownNote.BlockquoteLine? {
         guard lineRange.length > 0 else { return nil }
         let start = lineRange.location
         let end = NSMaxRange(lineRange)
@@ -412,7 +412,7 @@ public enum MarkdownDocumentParser {
 
         let markerRange = NSRange(location: start, length: i - start)
         let contentRange = NSRange(location: i, length: end - i)
-        return MarkdownParsedDocument.BlockquoteLine(
+        return ParsedMarkdownNote.BlockquoteLine(
             depth: depth,
             lineRange: lineRange,
             markerRange: markerRange,
@@ -424,7 +424,7 @@ public enum MarkdownDocumentParser {
         in utf16: [UInt16],
         nsText: NSString,
         lineRange: NSRange
-    ) -> MarkdownParsedDocument.ListItem? {
+    ) -> ParsedMarkdownNote.ListItem? {
         guard lineRange.length >= 2 else { return nil }
         let start = lineRange.location
         let end = NSMaxRange(lineRange)
@@ -460,7 +460,7 @@ public enum MarkdownDocumentParser {
                 let contentStart = (i + 5 < end) ? (i + 6) : (i + 5)
                 let markerRange = NSRange(location: markerStart, length: contentStart - markerStart)
                 let contentRange = NSRange(location: contentStart, length: end - contentStart)
-                return MarkdownParsedDocument.ListItem(
+                return ParsedMarkdownNote.ListItem(
                     kind: .checkbox(checked: checked, boxRange: boxRange),
                     indentColumns: indentColumns,
                     lineRange: lineRange,
@@ -474,7 +474,7 @@ public enum MarkdownDocumentParser {
             let contentStart = i + 2
             let markerRange = NSRange(location: markerStart, length: contentStart - markerStart)
             let contentRange = NSRange(location: contentStart, length: end - contentStart)
-            return MarkdownParsedDocument.ListItem(
+            return ParsedMarkdownNote.ListItem(
                 kind: .unordered,
                 indentColumns: indentColumns,
                 lineRange: lineRange,
@@ -499,7 +499,7 @@ public enum MarkdownDocumentParser {
             let contentStart = i + digitCount + 2
             let markerRange = NSRange(location: markerStart, length: contentStart - markerStart)
             let contentRange = NSRange(location: contentStart, length: end - contentStart)
-            return MarkdownParsedDocument.ListItem(
+            return ParsedMarkdownNote.ListItem(
                 kind: .ordered(number),
                 indentColumns: indentColumns,
                 lineRange: lineRange,
@@ -516,8 +516,8 @@ public enum MarkdownDocumentParser {
         in utf16: [UInt16],
         nsText: NSString,
         range: NSRange
-    ) -> (spans: [MarkdownParsedDocument.InlineSpan], links: [MarkdownParsedDocument.LinkSpan]) {
-        var spans: [MarkdownParsedDocument.InlineSpan] = []
+    ) -> (spans: [ParsedMarkdownNote.InlineSpan], links: [ParsedMarkdownNote.LinkSpan]) {
+        var spans: [ParsedMarkdownNote.InlineSpan] = []
         let codeSpans = parseInlineCodeSpans(in: utf16, range: range)
         spans.append(contentsOf: codeSpans)
         let codeRanges = codeSpans.map(\.fullRange)
@@ -536,13 +536,13 @@ public enum MarkdownDocumentParser {
         nsText: NSString,
         range: NSRange,
         excluded: [NSRange]
-    ) -> [MarkdownParsedDocument.LinkSpan] {
-        var result: [MarkdownParsedDocument.LinkSpan] = []
+    ) -> [ParsedMarkdownNote.LinkSpan] {
+        var result: [ParsedMarkdownNote.LinkSpan] = []
         let end = NSMaxRange(range)
         var i = range.location
 
         while i < end {
-            if let skipTo = skipEndIfExcluded(at: i, excluded: excluded) {
+            if let skipTo = MarkdownCodeExclusion.skipEndIfExcluded(at: i, excluded: excluded) {
                 i = skipTo
                 continue
             }
@@ -573,13 +573,13 @@ public enum MarkdownDocumentParser {
         openBracket: Int,
         limit: Int,
         excluded: [NSRange]
-    ) -> MarkdownParsedDocument.LinkSpan? {
+    ) -> ParsedMarkdownNote.LinkSpan? {
         var i = openBracket + 1
         var bracketDepth = 1
         var closeBracket: Int?
 
         while i < limit {
-            if let skipTo = skipEndIfExcluded(at: i, excluded: excluded) {
+            if let skipTo = MarkdownCodeExclusion.skipEndIfExcluded(at: i, excluded: excluded) {
                 i = skipTo
                 continue
             }
@@ -620,7 +620,7 @@ public enum MarkdownDocumentParser {
                         .trimmingCharacters(in: .whitespaces)
                     guard !rawURL.isEmpty else { return nil }
                     let closeEnd = j + 1
-                    return MarkdownParsedDocument.LinkSpan(
+                    return ParsedMarkdownNote.LinkSpan(
                         fullRange: NSRange(location: openBracket, length: closeEnd - openBracket),
                         openBracketRange: NSRange(location: openBracket, length: 1),
                         textRange: NSRange(location: openBracket + 1, length: closeBracket - (openBracket + 1)),
@@ -637,8 +637,8 @@ public enum MarkdownDocumentParser {
         return nil
     }
 
-    private static func parseInlineCodeSpans(in utf16: [UInt16], range: NSRange) -> [MarkdownParsedDocument.InlineSpan] {
-        var result: [MarkdownParsedDocument.InlineSpan] = []
+    private static func parseInlineCodeSpans(in utf16: [UInt16], range: NSRange) -> [ParsedMarkdownNote.InlineSpan] {
+        var result: [ParsedMarkdownNote.InlineSpan] = []
         let end = NSMaxRange(range)
         var i = range.location
 
@@ -667,7 +667,7 @@ public enum MarkdownDocumentParser {
                         }
                         if closeCount == tickCount, closeStart > contentStart {
                             result.append(
-                                MarkdownParsedDocument.InlineSpan(
+                                ParsedMarkdownNote.InlineSpan(
                                     kind: .inlineCode,
                                     fullRange: NSRange(location: openStart, length: j - openStart),
                                     openMarkerRange: NSRange(location: openStart, length: tickCount),
@@ -697,13 +697,13 @@ public enum MarkdownDocumentParser {
         in utf16: [UInt16],
         range: NSRange,
         excluded: [NSRange]
-    ) -> [MarkdownParsedDocument.InlineSpan] {
-        var result: [MarkdownParsedDocument.InlineSpan] = []
+    ) -> [ParsedMarkdownNote.InlineSpan] {
+        var result: [ParsedMarkdownNote.InlineSpan] = []
         let end = NSMaxRange(range)
         var i = range.location
 
         while i < end {
-            if let skipTo = skipEndIfExcluded(at: i, excluded: excluded) {
+            if let skipTo = MarkdownCodeExclusion.skipEndIfExcluded(at: i, excluded: excluded) {
                 i = skipTo
                 continue
             }
@@ -790,7 +790,7 @@ public enum MarkdownDocumentParser {
     }
 
     private static func matchDelimitedSpan(
-        kind: MarkdownParsedDocument.InlineSpan.Kind,
+        kind: ParsedMarkdownNote.InlineSpan.Kind,
         delimiter: UInt16,
         length: Int,
         requireWordBoundary: Bool,
@@ -798,7 +798,7 @@ public enum MarkdownDocumentParser {
         from openStart: Int,
         limit: Int,
         excluded: [NSRange]
-    ) -> MarkdownParsedDocument.InlineSpan? {
+    ) -> ParsedMarkdownNote.InlineSpan? {
         let contentStart = openStart + length
         guard contentStart < limit else { return nil }
         guard !isWhitespace(utf16[contentStart]) else { return nil }
@@ -809,7 +809,7 @@ public enum MarkdownDocumentParser {
 
         var j = contentStart
         while j + length <= limit {
-            if let skipTo = skipEndIfExcluded(at: j, excluded: excluded) {
+            if let skipTo = MarkdownCodeExclusion.skipEndIfExcluded(at: j, excluded: excluded) {
                 j = skipTo
                 continue
             }
@@ -829,7 +829,7 @@ public enum MarkdownDocumentParser {
                     j += 1
                     continue
                 }
-                return MarkdownParsedDocument.InlineSpan(
+                return ParsedMarkdownNote.InlineSpan(
                     kind: kind,
                     fullRange: NSRange(location: openStart, length: closeEnd - openStart),
                     openMarkerRange: NSRange(location: openStart, length: length),
@@ -847,13 +847,6 @@ public enum MarkdownDocumentParser {
             return false
         }
         return true
-    }
-
-    private static func skipEndIfExcluded(at index: Int, excluded: [NSRange]) -> Int? {
-        for range in excluded where NSLocationInRange(index, range) {
-            return NSMaxRange(range)
-        }
-        return nil
     }
 
     private static func isWhitespace(_ unit: UInt16) -> Bool {

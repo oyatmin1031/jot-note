@@ -166,7 +166,7 @@ public final class ActiveNoteController {
                     hasPendingRename = true
                     liveDerivedTitle = derivedFilename
                     renameScheduler.schedule(after: renameDelay) { [weak self] in
-                        self?.performPendingRenameIfAllowed()
+                        self?.performPendingRename()
                     }
                 } else {
                     hasPendingRename = false
@@ -192,7 +192,7 @@ public final class ActiveNoteController {
     public func imeCompositionDidEnd() {
         guard hasPendingRename, !isComposingIME(), !text.isEmpty else { return }
         renameScheduler.schedule(after: renameDelay) { [weak self] in
-            self?.performPendingRenameIfAllowed()
+            self?.performPendingRename()
         }
     }
 
@@ -299,14 +299,14 @@ public final class ActiveNoteController {
         }
 
         if hasPendingWrite || activeNoteURL == nil {
-            performAutosaveWrite()
+            performAutosaveWrite(ignoreIMEGuard: true)
         }
         if hasPendingRename {
-            performPendingRenameIfAllowed()
+            performPendingRename(ignoreIMEGuard: true)
         }
     }
 
-    private func performAutosaveWrite() {
+    private func performAutosaveWrite(ignoreIMEGuard: Bool = false) {
         isPerformingSelfWrite = true
         defer { isPerformingSelfWrite = false }
 
@@ -336,7 +336,7 @@ public final class ActiveNoteController {
                 targetURL = existingURL
             } else {
                 let creationDate = ensureCreationDate()
-                if isComposingIME() {
+                if !ignoreIMEGuard && isComposingIME() {
                     targetURL = try folderManager.allocateNewNoteURL(at: creationDate)
                     hasPendingRename = true
                 } else {
@@ -360,8 +360,8 @@ public final class ActiveNoteController {
         }
     }
 
-    private func performPendingRenameIfAllowed() {
-        guard !isComposingIME(), hasPendingRename, !text.isEmpty, let currentURL = activeNoteURL else {
+    private func performPendingRename(ignoreIMEGuard: Bool = false) {
+        guard (ignoreIMEGuard || !isComposingIME()), hasPendingRename, !text.isEmpty, let currentURL = activeNoteURL else {
             return
         }
 

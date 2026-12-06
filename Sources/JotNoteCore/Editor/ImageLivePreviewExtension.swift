@@ -18,7 +18,6 @@ public final class ImageLivePreviewExtension: LivePreviewExtension {
         case remoteHTTPS(URL)
     }
 
-    private static let hiddenFont = NSFont.systemFont(ofSize: 0.01)
     private static let verticalPadding: CGFloat = 8
 
     private let noteFolderURLProvider: () -> URL
@@ -27,6 +26,7 @@ public final class ImageLivePreviewExtension: LivePreviewExtension {
     private let remoteImageCache = NSCache<NSURL, NSImage>()
     private var inFlightRemoteURLs: Set<URL> = []
     private var failedRemoteURLs: Set<URL> = []
+    private var hadImageAttributesInLastPass = false
     public var onRemoteImageLoaded: (() -> Void)?
 
     public init(
@@ -44,18 +44,31 @@ public final class ImageLivePreviewExtension: LivePreviewExtension {
 
     public func applyAdditionalPreview(
         to textStorage: NSTextStorage,
-        document: MarkdownParsedDocument,
+        note: ParsedMarkdownNote,
         activeRange: NSRange,
         baseFontSize: CGFloat
     ) {
-        let spans = Self.parseImageSpans(in: document)
-        guard !spans.isEmpty else { return }
+        let fullRange = NSRange(location: 0, length: textStorage.length)
+        guard fullRange.length > 0 else {
+            hadImageAttributesInLastPass = false
+            return
+        }
+
+        let spans = Self.parseImageSpans(in: note)
+        if spans.isEmpty {
+            if hadImageAttributesInLastPass {
+                LivePreviewStyler.invalidateLayout(in: textStorage, range: fullRange)
+                hadImageAttributesInLastPass = false
+            }
+            return
+        }
 
         let noteFolderURL = noteFolderURLProvider()
         let availableWidth = max(120, availableWidthProvider())
+        var appliedAnyImage = false
 
         for span in spans {
-            guard !Self.isRangeActive(span.lineRange, activeRange: activeRange) else {
+            guard !LivePreviewStyler.isRangeActive(span.lineRange, activeRange: activeRange) else {
                 continue
             }
             guard let source = Self.resolveImageSource(span.sourceString, noteFolderURL: noteFolderURL) else {
@@ -82,7 +95,13 @@ public final class ImageLivePreviewExtension: LivePreviewExtension {
                 availableWidth: availableWidth,
                 to: textStorage
             )
+            appliedAnyImage = true
         }
+
+        if appliedAnyImage || hadImageAttributesInLastPass {
+            LivePreviewStyler.invalidateLayout(in: textStorage, range: fullRange)
+        }
+        hadImageAttributesInLastPass = appliedAnyImage
     }
 
     private func loadLocalImage(at fileURL: URL) -> NSImage? {
@@ -143,15 +162,8 @@ public final class ImageLivePreviewExtension: LivePreviewExtension {
             displaySize: displaySize
         )
 
-        textStorage.addAttributes(
-            [
-                .font: Self.hiddenFont,
-                .foregroundColor: NSColor.clear,
-                .jotSyntaxHidden: true,
-                .jotImage: metadata
-            ],
-            range: span.fullRange
-        )
+        LivePreviewStyler.hideSyntax(in: span.fullRange, of: textStorage)
+        textStorage.addAttribute(.jotImage, value: metadata, range: span.fullRange)
 
         let existingStyle = (textStorage.attribute(.paragraphStyle, at: span.lineRange.location, effectiveRange: nil) as? NSParagraphStyle)
         let mutableStyle = (existingStyle?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
@@ -175,32 +187,19 @@ public final class ImageLivePreviewExtension: LivePreviewExtension {
         )
     }
 
-    private static func isRangeActive(_ targetRange: NSRange, activeRange: NSRange) -> Bool {
-        if activeRange.length == 0 {
-            return NSLocationInRange(activeRange.location, targetRange)
-                || activeRange.location == NSMaxRange(targetRange)
-        }
-        if targetRange.length == 0 {
-            return NSLocationInRange(targetRange.location, activeRange)
-        }
-        return NSIntersectionRange(targetRange, activeRange).length > 0
-    }
-
-    /// Parses `![alt](path)` spans across `document`, ignoring fenced code blocks and inline code spans.
-    public static func parseImageSpans(in document: MarkdownParsedDocument) -> [ImageSpan] {
-        let nsText = document.text as NSString
+    /// Parses `![alt](path)` spans across `note`, ignoring fenced code blocks and inline code spans.
+    public static func parseImageSpans(in note: ParsedMarkdownNote) -> [ImageSpan] {
+        let nsText = note.text as NSString
         guard nsText.length > 0 else { return [] }
 
-        let utf16 = Array(document.text.utf16)
-        let fencedRanges = document.fencedCodeBlocks.map(\.fullRange)
-        let inlineCodeRanges = document.inlineSpans
-            .filter { $0.kind == .inlineCode }
-            .map(\.fullRange)
+        let utf16 = Array(note.text.utf16)
+        let fencedRanges = MarkdownCodeExclusion.fencedCodeRanges(in: note)
+        let inlineCodeRanges = MarkdownCodeExclusion.inlineCodeRanges(in: note)
 
         var spans: [ImageSpan] = []
 
-        for lineRange in document.lines where lineRange.length >= 5 {
-            if fencedRanges.contains(where: { NSIntersectionRange($0, lineRange).length > 0 || NSLocationInRange(lineRange.location, $0) }) {
+        for lineRange in note.lines where lineRange.length >= 5 {
+            if MarkdownCodeExclusion.overlapsAny(lineRange, in: fencedRanges) {
                 continue
             }
 
@@ -208,7 +207,7 @@ public final class ImageLivePreviewExtension: LivePreviewExtension {
             var i = lineRange.location
 
             while i + 1 < lineEnd {
-                if let codeEnd = inlineCodeEnd(at: i, codeRanges: inlineCodeRanges) {
+                if let codeEnd = MarkdownCodeExclusion.skipEndIfExcluded(at: i, excluded: inlineCodeRanges) {
                     i = codeEnd
                     continue
                 }
@@ -298,7 +297,7 @@ public final class ImageLivePreviewExtension: LivePreviewExtension {
         var closeBracket: Int?
 
         while i < lineEnd {
-            if let codeEnd = inlineCodeEnd(at: i, codeRanges: inlineCodeRanges) {
+            if let codeEnd = MarkdownCodeExclusion.skipEndIfExcluded(at: i, excluded: inlineCodeRanges) {
                 i = codeEnd
                 continue
             }
@@ -390,13 +389,6 @@ public final class ImageLivePreviewExtension: LivePreviewExtension {
         }
 
         return working.isEmpty ? nil : working
-    }
-
-    private static func inlineCodeEnd(at index: Int, codeRanges: [NSRange]) -> Int? {
-        for range in codeRanges where NSLocationInRange(index, range) {
-            return NSMaxRange(range)
-        }
-        return nil
     }
 
     private static func isEscaped(at index: Int, lineStart: Int, utf16: [UInt16]) -> Bool {

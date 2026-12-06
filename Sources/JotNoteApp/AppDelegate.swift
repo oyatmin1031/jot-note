@@ -59,8 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        activeNoteController.handleApplicationWillTerminate()
-        panelController.onPanelWillHide?()
+        panelController.flushBeforeTermination()
         hotkeyManager.unregister()
     }
 
@@ -87,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.panelController.toggle()
             },
             onNewNote: { [weak self] in
-                self?.activeNoteController.startNewNote()
+                self?.panelController.startNewNote()
                 self?.panelController.show()
             },
             onOpenNoteFolder: { [weak self] in

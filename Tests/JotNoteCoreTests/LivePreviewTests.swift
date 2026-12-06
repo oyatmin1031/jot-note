@@ -401,7 +401,7 @@ struct LivePreviewTests {
             var callCount = 0
             func applyAdditionalPreview(
                 to textStorage: NSTextStorage,
-                document: MarkdownParsedDocument,
+                note: ParsedMarkdownNote,
                 activeRange: NSRange,
                 baseFontSize: CGFloat
             ) {

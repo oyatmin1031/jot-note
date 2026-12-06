@@ -296,7 +296,7 @@ public final class TableOverlayView: NSView {
         }
         paragraph.lineBreakMode = .byWordWrapping
 
-        let parsed = MarkdownDocumentParser.parse(text)
+        let parsed = MarkdownNoteParser.parse(text)
         let mutable = NSMutableAttributedString(
             string: text,
             attributes: [

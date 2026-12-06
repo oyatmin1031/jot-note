@@ -116,6 +116,9 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         activeNoteController.onTextReloaded = { [weak self] reloadedText in
             self?.applyProgrammaticEditorText(reloadedText)
         }
+        editorView.onIMECompositionDidEnd = { [weak self] in
+            self?.activeNoteController?.imeCompositionDidEnd()
+        }
         applyProgrammaticEditorText(activeNoteController.text)
         applyActiveNoteState(activeNoteController.currentState)
     }
@@ -158,6 +161,7 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
 
     public func hide(restorePreviousApp: Bool = true) {
         guard isVisible else { return }
+        editorView.commitMarkedTextIfNeeded()
         activeNoteController?.handlePanelWillHide()
         onPanelWillHide?()
         preferences.capturePanelFrame = panel.frame
@@ -255,8 +259,21 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         }
     }
 
-    private func handleNewNoteRequested() {
+    /// Commits any active IME composition and starts a fresh empty Note via the bound `ActiveNoteController`.
+    public func startNewNote() {
+        editorView.commitMarkedTextIfNeeded()
         activeNoteController?.startNewNote()
+    }
+
+    /// Commits any active IME composition and flushes pending edits/renames before application termination.
+    public func flushBeforeTermination() {
+        editorView.commitMarkedTextIfNeeded()
+        activeNoteController?.handleApplicationWillTerminate()
+        onPanelWillHide?()
+    }
+
+    private func handleNewNoteRequested() {
+        startNewNote()
         onNewNoteRequested?()
     }
 
