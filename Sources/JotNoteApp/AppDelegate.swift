@@ -4,6 +4,7 @@ import JotNoteCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let preferences: PreferencesStore
+    private let activeNoteController: ActiveNoteController
     private let panelController: CapturePanelController
     private var hotkeyManager: GlobalHotkeyManager?
     private var statusItem: NSStatusItem?
@@ -11,25 +12,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     override init() {
         let preferences = UserDefaultsPreferencesStore()
+        let folderManager = NoteFolderManager(preferences: preferences)
+        let activeNoteController = ActiveNoteController(
+            preferences: preferences,
+            folderManager: folderManager
+        )
         self.preferences = preferences
-        self.panelController = CapturePanelController(preferences: preferences)
+        self.activeNoteController = activeNoteController
+        self.panelController = CapturePanelController(
+            preferences: preferences,
+            activeNoteController: activeNoteController
+        )
         super.init()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        try? activeNoteController.restoreActiveNote()
         installMainMenuForTextEditing()
         setupStatusItem()
         registerGlobalShortcut()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        activeNoteController.handleApplicationWillTerminate()
         panelController.onPanelWillHide?()
         hotkeyManager?.unregister()
     }
 
     @objc private func toggleCapturePanel() {
         panelController.toggle()
+    }
+
+    @objc private func startNewNote() {
+        activeNoteController.startNewNote()
+        panelController.show()
     }
 
     @objc private func quitApp() {
@@ -56,6 +73,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openItem.target = self
         menu.addItem(openItem)
         self.toggleMenuItem = openItem
+
+        let newNoteItem = NSMenuItem(
+            title: "New Note",
+            action: #selector(startNewNote),
+            keyEquivalent: "n"
+        )
+        newNoteItem.keyEquivalentModifierMask = [.command]
+        newNoteItem.target = self
+        menu.addItem(newNoteItem)
 
         menu.addItem(.separator())
 
