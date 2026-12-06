@@ -3,7 +3,7 @@ import AppKit
 /// Applies Obsidian-style inline live preview attributes to `NSTextStorage` while keeping `string` pure Markdown.
 @MainActor
 public final class LivePreviewStyler {
-    private static let hiddenFont = NSFont.systemFont(ofSize: 0.01)
+    public static let hiddenFont = NSFont.systemFont(ofSize: 0.01)
     private static let headingScales: [Int: (scale: CGFloat, weight: NSFont.Weight)] = [
         1: (1.65, .bold),
         2: (1.40, .bold),
@@ -15,7 +15,7 @@ public final class LivePreviewStyler {
 
     public func apply(
         to textStorage: NSTextStorage,
-        document: MarkdownParsedDocument,
+        note: ParsedMarkdownNote,
         activeRange: NSRange,
         baseFontSize: CGFloat,
         extensions: [LivePreviewExtension] = []
@@ -31,39 +31,39 @@ public final class LivePreviewStyler {
 
         resetBaseAttributes(in: textStorage, range: fullRange, baseFont: baseFont, paragraphStyle: defaultParagraphStyle)
 
-        for heading in document.headings where !isRangeActive(heading.lineRange, activeRange: activeRange) {
+        for heading in note.headings where !Self.isRangeActive(heading.lineRange, activeRange: activeRange) {
             applyHeading(heading, to: textStorage, baseFontSize: baseFontSize)
         }
 
-        for block in document.fencedCodeBlocks where !isRangeActive(block.fullRange, activeRange: activeRange) {
+        for block in note.fencedCodeBlocks where !Self.isRangeActive(block.fullRange, activeRange: activeRange) {
             applyFencedCodeBlock(block, to: textStorage, baseFontSize: baseFontSize)
         }
 
-        for hr in document.horizontalRules where !isRangeActive(hr.lineRange, activeRange: activeRange) {
+        for hr in note.horizontalRules where !Self.isRangeActive(hr.lineRange, activeRange: activeRange) {
             applyHorizontalRule(hr, to: textStorage, baseFontSize: baseFontSize)
         }
 
-        for quote in document.blockquotes where !isRangeActive(quote.lineRange, activeRange: activeRange) {
+        for quote in note.blockquotes where !Self.isRangeActive(quote.lineRange, activeRange: activeRange) {
             applyBlockquote(quote, to: textStorage)
         }
 
-        for item in document.listItems where !isRangeActive(item.lineRange, activeRange: activeRange) {
+        for item in note.listItems where !Self.isRangeActive(item.lineRange, activeRange: activeRange) {
             applyListItem(item, to: textStorage)
         }
 
-        for span in document.inlineSpans where !isRangeActive(span.fullRange, activeRange: activeRange) {
+        for span in note.inlineSpans where !Self.isRangeActive(span.fullRange, activeRange: activeRange) {
             applyInlineSpan(span, to: textStorage)
         }
 
-        for link in document.links {
-            let active = isRangeActive(link.fullRange, activeRange: activeRange)
+        for link in note.links {
+            let active = Self.isRangeActive(link.fullRange, activeRange: activeRange)
             applyLink(link, isActive: active, to: textStorage)
         }
 
         for ext in extensions {
             ext.applyAdditionalPreview(
                 to: textStorage,
-                document: document,
+                note: note,
                 activeRange: activeRange,
                 baseFontSize: baseFontSize
             )
@@ -87,11 +87,11 @@ public final class LivePreviewStyler {
     }
 
     private func applyHeading(
-        _ heading: MarkdownParsedDocument.Heading,
+        _ heading: ParsedMarkdownNote.Heading,
         to textStorage: NSTextStorage,
         baseFontSize: CGFloat
     ) {
-        hideSyntax(in: heading.markerRange, of: textStorage)
+        Self.hideSyntax(in: heading.markerRange, of: textStorage)
 
         let spec = Self.headingScales[heading.level] ?? (1.0, .semibold)
         let headingFont = NSFont.systemFont(ofSize: (baseFontSize * spec.scale).rounded(), weight: spec.weight)
@@ -109,13 +109,13 @@ public final class LivePreviewStyler {
     }
 
     private func applyFencedCodeBlock(
-        _ block: MarkdownParsedDocument.FencedCodeBlock,
+        _ block: ParsedMarkdownNote.FencedCodeBlock,
         to textStorage: NSTextStorage,
         baseFontSize: CGFloat
     ) {
-        hideSyntax(in: block.openFenceRange, of: textStorage)
+        Self.hideSyntax(in: block.openFenceRange, of: textStorage)
         if let closeFence = block.closeFenceRange {
-            hideSyntax(in: closeFence, of: textStorage)
+            Self.hideSyntax(in: closeFence, of: textStorage)
         }
 
         let monoSize = max(10, (baseFontSize * 0.93).rounded())
@@ -135,11 +135,11 @@ public final class LivePreviewStyler {
     }
 
     private func applyHorizontalRule(
-        _ hr: MarkdownParsedDocument.HorizontalRule,
+        _ hr: ParsedMarkdownNote.HorizontalRule,
         to textStorage: NSTextStorage,
         baseFontSize: CGFloat
     ) {
-        hideSyntax(in: hr.lineRange, of: textStorage)
+        Self.hideSyntax(in: hr.lineRange, of: textStorage)
         let style = NSMutableParagraphStyle()
         style.minimumLineHeight = (baseFontSize * 1.35).rounded()
         textStorage.addAttributes(
@@ -152,10 +152,10 @@ public final class LivePreviewStyler {
     }
 
     private func applyBlockquote(
-        _ quote: MarkdownParsedDocument.BlockquoteLine,
+        _ quote: ParsedMarkdownNote.BlockquoteLine,
         to textStorage: NSTextStorage
     ) {
-        hideSyntax(in: quote.markerRange, of: textStorage)
+        Self.hideSyntax(in: quote.markerRange, of: textStorage)
         let indent = CGFloat(quote.depth) * 14
         let style = NSMutableParagraphStyle()
         style.firstLineHeadIndent = indent
@@ -174,7 +174,7 @@ public final class LivePreviewStyler {
     }
 
     private func applyListItem(
-        _ item: MarkdownParsedDocument.ListItem,
+        _ item: ParsedMarkdownNote.ListItem,
         to textStorage: NSTextStorage
     ) {
         let baseIndent = CGFloat(item.indentColumns) * 8 + 4
@@ -186,12 +186,12 @@ public final class LivePreviewStyler {
 
         switch item.kind {
         case .unordered:
-            hideSyntax(in: item.glyphRange, of: textStorage)
+            Self.hideSyntax(in: item.glyphRange, of: textStorage)
             textStorage.addAttribute(.jotBullet, value: true, range: item.glyphRange)
         case .ordered:
             textStorage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: item.markerRange)
         case let .checkbox(checked, boxRange):
-            hideSyntax(in: item.glyphRange, of: textStorage)
+            Self.hideSyntax(in: item.glyphRange, of: textStorage)
             let metadata = JotCheckboxMetadata(isChecked: checked, boxRange: boxRange, lineRange: item.lineRange)
             textStorage.addAttribute(.jotCheckbox, value: metadata, range: item.markerRange)
             if checked, item.contentRange.length > 0 {
@@ -207,7 +207,7 @@ public final class LivePreviewStyler {
     }
 
     private func applyLink(
-        _ link: MarkdownParsedDocument.LinkSpan,
+        _ link: ParsedMarkdownNote.LinkSpan,
         isActive: Bool,
         to textStorage: NSTextStorage
     ) {
@@ -216,8 +216,8 @@ public final class LivePreviewStyler {
         }
         guard !isActive else { return }
 
-        hideSyntax(in: link.openBracketRange, of: textStorage)
-        hideSyntax(in: link.closeAndURLRange, of: textStorage)
+        Self.hideSyntax(in: link.openBracketRange, of: textStorage)
+        Self.hideSyntax(in: link.closeAndURLRange, of: textStorage)
 
         guard link.textRange.length > 0 else { return }
         var attributes: [NSAttributedString.Key: Any] = [
@@ -231,11 +231,11 @@ public final class LivePreviewStyler {
     }
 
     private func applyInlineSpan(
-        _ span: MarkdownParsedDocument.InlineSpan,
+        _ span: ParsedMarkdownNote.InlineSpan,
         to textStorage: NSTextStorage
     ) {
-        hideSyntax(in: span.openMarkerRange, of: textStorage)
-        hideSyntax(in: span.closeMarkerRange, of: textStorage)
+        Self.hideSyntax(in: span.openMarkerRange, of: textStorage)
+        Self.hideSyntax(in: span.closeMarkerRange, of: textStorage)
 
         guard span.contentRange.length > 0 else { return }
         switch span.kind {
@@ -275,11 +275,12 @@ public final class LivePreviewStyler {
         }
     }
 
-    private func hideSyntax(in range: NSRange, of textStorage: NSTextStorage) {
+    /// Collapses Markdown syntax tokens visually while keeping `textStorage.string` untouched.
+    public static func hideSyntax(in range: NSRange, of textStorage: NSTextStorage) {
         guard range.length > 0 else { return }
         textStorage.addAttributes(
             [
-                .font: Self.hiddenFont,
+                .font: hiddenFont,
                 .foregroundColor: NSColor.clear,
                 .jotSyntaxHidden: true
             ],
@@ -287,7 +288,8 @@ public final class LivePreviewStyler {
         )
     }
 
-    private func isRangeActive(_ targetRange: NSRange, activeRange: NSRange) -> Bool {
+    /// Returns `true` when `targetRange` contains or intersects the active cursor/selection range.
+    public static func isRangeActive(_ targetRange: NSRange, activeRange: NSRange) -> Bool {
         if activeRange.length == 0 {
             return NSLocationInRange(activeRange.location, targetRange)
                 || activeRange.location == NSMaxRange(targetRange)
@@ -296,6 +298,14 @@ public final class LivePreviewStyler {
             return NSLocationInRange(targetRange.location, activeRange)
         }
         return NSIntersectionRange(targetRange, activeRange).length > 0
+    }
+
+    /// Invalidates glyph generation and layout for `range` across all attached layout managers.
+    public static func invalidateLayout(in textStorage: NSTextStorage, range: NSRange) {
+        for layoutManager in textStorage.layoutManagers {
+            layoutManager.invalidateGlyphs(forCharacterRange: range, changeInLength: 0, actualCharacterRange: nil)
+            layoutManager.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
+        }
     }
 }
 
@@ -307,7 +317,7 @@ public final class LivePreviewController {
     public var urlOpener: (URL) -> Bool
 
     private let styler = LivePreviewStyler()
-    public private(set) var latestDocument = MarkdownParsedDocument(text: "", lines: [], headings: [])
+    public private(set) var latestParsedNote = ParsedMarkdownNote(text: "", lines: [], headings: [])
     public private(set) var latestActiveRange = NSRange(location: 0, length: 0)
 
     public init(
@@ -320,14 +330,14 @@ public final class LivePreviewController {
 
     public func applyIfAllowed(to textView: NSTextView) {
         guard !textView.hasMarkedText(), let textStorage = textView.textStorage else { return }
-        let document = MarkdownDocumentParser.parse(textStorage.string)
-        let active = MarkdownDocumentParser.activeRange(for: textView.selectedRange(), in: document)
-        latestDocument = document
+        let note = MarkdownNoteParser.parse(textStorage.string)
+        let active = MarkdownNoteParser.activeRange(for: textView.selectedRange(), in: note)
+        latestParsedNote = note
         latestActiveRange = active
 
         styler.apply(
             to: textStorage,
-            document: document,
+            note: note,
             activeRange: active,
             baseFontSize: baseFontSize,
             extensions: extensions
@@ -351,6 +361,7 @@ public final class LivePreviewController {
         }
 
         if let imageMeta = textStorage.attribute(.jotImage, at: characterIndex, effectiveRange: nil) as? JotImageMetadata {
+            guard !textView.hasMarkedText() else { return false }
             let targetLocation = min(NSMaxRange(imageMeta.fullRange), textStorage.length)
             textView.setSelectedRange(NSRange(location: targetLocation, length: 0))
             return true
@@ -366,9 +377,9 @@ public final class LivePreviewController {
 
         if let footnoteRef = textStorage.attribute(.jotFootnoteReference, at: characterIndex, effectiveRange: nil) as? JotFootnoteReferenceMetadata {
             guard !textView.hasMarkedText() else { return false }
-            let document = MarkdownDocumentParser.parse(textStorage.string)
-            let tables = GFMTableParser.parse(in: document)
-            let (_, definitions) = GFMFootnoteParser.parse(in: document, tables: tables)
+            let note = MarkdownNoteParser.parse(textStorage.string)
+            let tables = GFMTableParser.parse(in: note)
+            let (_, definitions) = GFMFootnoteParser.parse(in: note, tables: tables)
             guard let target = definitions.first(where: { $0.id == footnoteRef.id }) else {
                 return false
             }
@@ -398,10 +409,10 @@ public final class LivePreviewController {
     @discardableResult
     public func toggleCheckboxOnCurrentLine(in textView: NSTextView) -> Bool {
         guard !textView.hasMarkedText() else { return false }
-        let document = MarkdownDocumentParser.parse(textView.string)
+        let note = MarkdownNoteParser.parse(textView.string)
         let caret = textView.selectedRange().location
 
-        for item in document.listItems {
+        for item in note.listItems {
             let onLine = NSLocationInRange(caret, item.lineRange) || caret == NSMaxRange(item.lineRange)
             guard onLine, case let .checkbox(_, boxRange) = item.kind else { continue }
             return toggleCheckbox(boxRange: boxRange, in: textView, preserveSelection: true)

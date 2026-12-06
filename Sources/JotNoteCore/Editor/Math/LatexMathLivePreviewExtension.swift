@@ -43,7 +43,7 @@ public final class LatexMathLivePreviewExtension: LivePreviewExtension {
 
     public func applyAdditionalPreview(
         to textStorage: NSTextStorage,
-        document: MarkdownParsedDocument,
+        note: ParsedMarkdownNote,
         activeRange: NSRange,
         baseFontSize: CGFloat
     ) {
@@ -53,10 +53,10 @@ public final class LatexMathLivePreviewExtension: LivePreviewExtension {
             return
         }
 
-        let spans = LatexMathParser.parse(in: document)
+        let spans = LatexMathParser.parse(in: note)
         if spans.isEmpty {
             if hadMathAttributesInLastPass {
-                invalidateMathLayout(in: textStorage, range: fullRange)
+                LivePreviewStyler.invalidateLayout(in: textStorage, range: fullRange)
                 hadMathAttributesInLastPass = false
             }
             return
@@ -68,7 +68,7 @@ public final class LatexMathLivePreviewExtension: LivePreviewExtension {
         for span in spans {
             guard NSMaxRange(span.fullRange) <= textStorage.length else { continue }
 
-            if isRangeActive(span.fullRange, activeRange: activeRange) {
+            if LivePreviewStyler.isRangeActive(span.fullRange, activeRange: activeRange) {
                 // Ensure multi-line active math blocks reveal 100% raw LaTeX even if inner `_` or `*` was parsed as emphasis.
                 textStorage.addAttributes(
                     [
@@ -122,7 +122,7 @@ public final class LatexMathLivePreviewExtension: LivePreviewExtension {
         }
 
         if appliedAnyMathControl || hadMathAttributesInLastPass {
-            invalidateMathLayout(in: textStorage, range: fullRange)
+            LivePreviewStyler.invalidateLayout(in: textStorage, range: fullRange)
         }
         hadMathAttributesInLastPass = appliedAnyMathControl
     }
@@ -167,23 +167,5 @@ public final class LatexMathLivePreviewExtension: LivePreviewExtension {
             return font.pointSize
         }
         return fallback
-    }
-
-    private func invalidateMathLayout(in textStorage: NSTextStorage, range: NSRange) {
-        for layoutManager in textStorage.layoutManagers {
-            layoutManager.invalidateGlyphs(forCharacterRange: range, changeInLength: 0, actualCharacterRange: nil)
-            layoutManager.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
-        }
-    }
-
-    private func isRangeActive(_ targetRange: NSRange, activeRange: NSRange) -> Bool {
-        if activeRange.length == 0 {
-            return NSLocationInRange(activeRange.location, targetRange)
-                || activeRange.location == NSMaxRange(targetRange)
-        }
-        if targetRange.length == 0 {
-            return NSLocationInRange(targetRange.location, activeRange)
-        }
-        return NSIntersectionRange(targetRange, activeRange).length > 0
     }
 }

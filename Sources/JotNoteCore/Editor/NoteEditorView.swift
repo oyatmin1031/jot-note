@@ -6,6 +6,9 @@ open class NoteEditorView: NSTextView {
     /// Invoked when the user presses `Esc` while no IME composition (`hasMarkedText()`) is active.
     public var onEscapeWithoutMarkedText: (() -> Void)?
 
+    /// Invoked when IME marked text composition ends via `unmarkText()`.
+    public var onIMECompositionDidEnd: (() -> Void)?
+
     /// Invoked whenever plain Markdown text changes in the editor.
     public var onTextChanged: ((String) -> Void)?
 
@@ -89,16 +92,36 @@ open class NoteEditorView: NSTextView {
     }
 
     open override func unmarkText() {
+        let hadMarkedText = hasMarkedText()
         isUnmarkingText = true
         super.unmarkText()
         isUnmarkingText = false
         requestLivePreviewPassIfAllowed()
+        if hadMarkedText, !hasMarkedText() {
+            onIMECompositionDidEnd?()
+        }
+    }
+
+    /// Commits any active IME marked text cleanly before hide, New Note, or app termination.
+    public func commitMarkedTextIfNeeded() {
+        guard hasMarkedText() else { return }
+        if let window, window.firstResponder === self {
+            window.makeFirstResponder(nil)
+            if hasMarkedText() {
+                unmarkText()
+            }
+            window.makeFirstResponder(self)
+        } else {
+            unmarkText()
+        }
     }
 
     open override func cancelOperation(_ sender: Any?) {
         if hasMarkedText() {
             inputContext?.discardMarkedText()
-            unmarkText()
+            if hasMarkedText() {
+                unmarkText()
+            }
             return
         }
         onEscapeWithoutMarkedText?()
@@ -434,10 +457,11 @@ open class NoteEditorView: NSTextView {
         super.mouseDown(with: event)
     }
 
-    private func interactionCharacterIndex(forMouseEvent event: NSEvent) -> Int? {
+    public func interactionCharacterIndex(forMouseEvent event: NSEvent) -> Int? {
         guard let layoutManager, let textContainer, let storage = textStorage, storage.length > 0 else {
             return nil
         }
+        layoutManager.ensureLayout(for: textContainer)
         let viewPoint = convert(event.locationInWindow, from: nil)
         let origin = textContainerOrigin
         let containerPoint = NSPoint(x: viewPoint.x - origin.x, y: viewPoint.y - origin.y)
@@ -478,33 +502,30 @@ open class NoteEditorView: NSTextView {
             }
         }
 
-        // Check rendered inline image hit on the line containing `charIndex`
-        var imageHitCharIndex: Int?
-        var imageHitMeta: JotImageMetadata?
-        storage.enumerateAttribute(.jotImage, in: lineRange, options: []) { value, range, stop in
-            if let meta = value as? JotImageMetadata, meta.image != nil {
-                imageHitCharIndex = range.location
-                imageHitMeta = meta
-                stop.pointee = true
+        // Check rendered inline image hit on the line containing `charIndex` using shared layout geometry
+        if let previewLayoutManager = layoutManager as? LivePreviewLayoutManager {
+            var matchedImageChar: Int?
+            storage.enumerateAttribute(.jotImage, in: lineRange, options: []) { value, range, stop in
+                if let meta = value as? JotImageMetadata,
+                   let imageRect = previewLayoutManager.imageContainerRect(for: meta),
+                   imageRect.contains(containerPoint) {
+                    matchedImageChar = range.location
+                    stop.pointee = true
+                }
             }
-        }
-        if let imageChar = imageHitCharIndex, let meta = imageHitMeta {
-            let lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
-            let para = storage.attribute(.paragraphStyle, at: imageChar, effectiveRange: nil) as? NSParagraphStyle
-            let indent = para?.firstLineHeadIndent ?? 0
-            let padding = textContainer.lineFragmentPadding
-            let imageRect = NSRect(
-                x: padding + indent,
-                y: lineRect.minY,
-                width: meta.displaySize.width,
-                height: lineRect.height
-            )
-            if imageRect.contains(containerPoint) {
-                return imageChar
+            if let matchedImageChar {
+                return matchedImageChar
             }
         }
 
-        // For links, require the click to land on or right next to the glyph bounding rect
+        // For links, footnotes, tables, and math, require the click to land on or right next to an interactive glyph rect
+        let isInteractiveGlyph = storage.attribute(.jotLinkURL, at: charIndex, effectiveRange: nil) != nil
+            || storage.attribute(.jotFootnoteReference, at: charIndex, effectiveRange: nil) != nil
+            || storage.attribute(.jotTable, at: charIndex, effectiveRange: nil) != nil
+            || storage.attribute(.jotMathExpression, at: charIndex, effectiveRange: nil) != nil
+        guard isInteractiveGlyph else {
+            return nil
+        }
         let glyphRect = layoutManager.boundingRect(
             forGlyphRange: NSRange(location: glyphIndex, length: 1),
             in: textContainer

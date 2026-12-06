@@ -274,6 +274,177 @@ struct NoteFilenameAndSyncTests {
         panelController.panel.close()
     }
 
+    @Test("Ending IME composition via editorView.unmarkText schedules and completes deferred rename")
+    func imeCompositionEndTriggersDeferredRename() throws {
+        let tempRoot = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let folderURL = tempRoot.appendingPathComponent("JotNote", isDirectory: true)
+        let preferences = InMemoryPreferencesStore(noteFolderPath: folderURL.path)
+        let folderManager = NoteFolderManager(preferences: preferences, defaultFolderURL: folderURL)
+        let autosaveScheduler = ManualDebounceScheduler()
+        let renameScheduler = ManualDebounceScheduler()
+
+        let controller = ActiveNoteController(
+            preferences: preferences,
+            folderManager: folderManager,
+            autosaveScheduler: autosaveScheduler,
+            renameScheduler: renameScheduler,
+            now: { fixedDate }
+        )
+        try controller.restoreActiveNote()
+
+        let panelController = CapturePanelController(
+            preferences: preferences,
+            workspaceFocus: StubWorkspaceFocusAdapter(),
+            screenProvider: {
+                (CGRect(x: 0, y: 0, width: 1440, height: 900), [CGRect(x: 0, y: 0, width: 1440, height: 900)])
+            },
+            activeNoteController: controller
+        )
+        panelController.show()
+
+        panelController.editorView.string = "Initial Title"
+        panelController.editorView.didChangeText()
+        autosaveScheduler.firePending()
+        #expect(controller.activeNoteURL?.lastPathComponent == "Initial Title.md")
+
+        // Edit first line while IME composition is active -> rename is deferred.
+        panelController.editorView.setMarkedText(
+            "한글 제목",
+            selectedRange: NSRange(location: 5, length: 0),
+            replacementRange: NSRange(location: 0, length: 13)
+        )
+        panelController.editorView.didChangeText()
+        autosaveScheduler.firePending()
+        renameScheduler.firePending()
+        #expect(controller.activeNoteURL?.lastPathComponent == "Initial Title.md")
+
+        // Commit IME composition via unmarkText() without further text edits -> schedules and completes rename.
+        panelController.editorView.unmarkText()
+        #expect(panelController.editorView.hasMarkedText() == false)
+        #expect(renameScheduler.hasPendingAction)
+        renameScheduler.firePending()
+
+        #expect(controller.activeNoteURL?.lastPathComponent == "한글 제목.md")
+        #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("한글 제목.md").path))
+        #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("Initial Title.md").path) == false)
+
+        panelController.hide(restorePreviousApp: false)
+        panelController.hide(restorePreviousApp: false)
+        panelController.panel.delegate = nil
+        panelController.panel.close()
+    }
+
+    @Test("Flush, panel hide, New Note, and termination flush commit IME marked text and rename to match first line")
+    func flushHideNewNoteAndTerminationRenameEvenWhileIMEMarked() throws {
+        let tempRoot = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let folderURL = tempRoot.appendingPathComponent("JotNote", isDirectory: true)
+        let preferences = InMemoryPreferencesStore(noteFolderPath: folderURL.path)
+        let folderManager = NoteFolderManager(preferences: preferences, defaultFolderURL: folderURL)
+        let autosaveScheduler = ManualDebounceScheduler()
+        let renameScheduler = ManualDebounceScheduler()
+        var composingIME = true
+
+        // 1. Direct ActiveNoteController.flush() while isComposingIME() is true (new note and existing note).
+        let directController = ActiveNoteController(
+            preferences: preferences,
+            folderManager: folderManager,
+            autosaveScheduler: autosaveScheduler,
+            renameScheduler: renameScheduler,
+            isComposingIME: { composingIME },
+            now: { fixedDate }
+        )
+        try directController.restoreActiveNote()
+
+        directController.editorTextDidChange("# Direct Flush IME")
+        directController.flush()
+        #expect(directController.activeNoteURL?.lastPathComponent == "Direct Flush IME.md")
+        #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("Direct Flush IME.md").path))
+
+        directController.editorTextDidChange("# Direct Renamed IME")
+        directController.flush()
+        #expect(directController.activeNoteURL?.lastPathComponent == "Direct Renamed IME.md")
+        #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("Direct Renamed IME.md").path))
+
+        // 2. CapturePanelController.hide(), New Note, and flushBeforeTermination() while editorView.hasMarkedText() is true.
+        composingIME = false
+        let controller = ActiveNoteController(
+            preferences: preferences,
+            folderManager: folderManager,
+            autosaveScheduler: autosaveScheduler,
+            renameScheduler: renameScheduler,
+            now: { fixedDate }
+        )
+        try controller.restoreActiveNote()
+        controller.startNewNote()
+
+        let panelController = CapturePanelController(
+            preferences: preferences,
+            workspaceFocus: StubWorkspaceFocusAdapter(),
+            screenProvider: {
+                (CGRect(x: 0, y: 0, width: 1440, height: 900), [CGRect(x: 0, y: 0, width: 1440, height: 900)])
+            },
+            activeNoteController: controller
+        )
+
+        // 2a. Hide while marked text is active
+        panelController.show()
+        panelController.editorView.string = "Before Hide"
+        panelController.editorView.didChangeText()
+        autosaveScheduler.firePending()
+        #expect(controller.activeNoteURL?.lastPathComponent == "Before Hide.md")
+
+        panelController.editorView.setMarkedText(
+            "하",
+            selectedRange: NSRange(location: 1, length: 0),
+            replacementRange: NSRange(location: 11, length: 0)
+        )
+        panelController.editorView.didChangeText()
+        #expect(panelController.editorView.hasMarkedText())
+
+        panelController.hide(restorePreviousApp: false)
+        #expect(panelController.editorView.hasMarkedText() == false)
+        #expect(controller.activeNoteURL?.lastPathComponent == "Before Hide하.md")
+        #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("Before Hide하.md").path))
+
+        // 2b. New Note while marked text is active (keeps editorView focused)
+        panelController.show()
+        panelController.editorView.setMarkedText(
+            "글",
+            selectedRange: NSRange(location: 1, length: 0),
+            replacementRange: NSRange(location: 0, length: (panelController.editorView.string as NSString).length)
+        )
+        panelController.editorView.didChangeText()
+        #expect(panelController.editorView.hasMarkedText())
+
+        panelController.headerView.newNoteButton.performClick(nil)
+        #expect(panelController.editorView.hasMarkedText() == false)
+        #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("글.md").path))
+        #expect(controller.activeNoteURL == nil)
+        #expect(panelController.panel.firstResponder === panelController.editorView)
+
+        // 2c. Termination flush while marked text is active
+        panelController.editorView.setMarkedText(
+            "종료",
+            selectedRange: NSRange(location: 2, length: 0),
+            replacementRange: NSRange(location: 0, length: 0)
+        )
+        panelController.editorView.didChangeText()
+        #expect(panelController.editorView.hasMarkedText())
+
+        panelController.flushBeforeTermination()
+        #expect(panelController.editorView.hasMarkedText() == false)
+        #expect(controller.activeNoteURL?.lastPathComponent == "종료.md")
+        #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("종료.md").path))
+
+        panelController.hide(restorePreviousApp: false)
+        panelController.panel.delegate = nil
+        panelController.panel.close()
+    }
+
     @Test("Slice 5: External edits reload when idle, self-writes are suppressed, IME/pending writes are protected, and external deletion preserves text")
     func externalSyncEditDeleteAndSelfWriteSuppression() async throws {
         let tempRoot = try makeTempDirectory()

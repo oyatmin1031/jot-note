@@ -29,7 +29,7 @@ public enum EditorErgonomics {
         let lineString = nsText.substring(with: lineRange)
         let nsLine = lineString as NSString
         let caretInLine = caret - lineStart
-        let parsed = MarkdownDocumentParser.parse(lineString)
+        let parsed = MarkdownNoteParser.parse(lineString)
 
         if let item = parsed.listItems.first {
             guard caretInLine >= NSMaxRange(item.markerRange) else { return nil }
@@ -95,7 +95,7 @@ public enum EditorErgonomics {
 
         let listLineIndices = targetLines.indices.filter { idx in
             let lineStr = nsText.substring(with: targetLines[idx])
-            return !MarkdownDocumentParser.parse(lineStr).listItems.isEmpty
+            return !MarkdownNoteParser.parse(lineStr).listItems.isEmpty
         }
         guard !listLineIndices.isEmpty else { return nil }
 
@@ -148,7 +148,7 @@ public enum EditorErgonomics {
     }
 
     private static func intersectingLineRanges(in nsText: NSString, selectedRange: NSRange) -> [NSRange] {
-        let allLines = MarkdownDocumentParser.lineRanges(in: nsText)
+        let allLines = MarkdownNoteParser.lineRanges(in: nsText)
         if selectedRange.length == 0 {
             let loc = min(max(0, selectedRange.location), nsText.length)
             return allLines.filter { line in

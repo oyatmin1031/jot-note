@@ -28,16 +28,21 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
             }
 
             let count = glyphRange.length
-            var hasMath = false
+            var hasCustomControl = false
             for i in 0..<count {
                 let charIdx = charIndexes[i]
-                if charIdx < storage.length,
-                   storage.attribute(.jotMathExpression, at: charIdx, effectiveRange: nil) != nil {
-                    hasMath = true
+                guard charIdx < storage.length else { continue }
+                if storage.attribute(.jotMathExpression, at: charIdx, effectiveRange: nil) != nil {
+                    hasCustomControl = true
+                    break
+                }
+                if let imageMeta = storage.attribute(.jotImage, at: charIdx, effectiveRange: nil) as? JotImageMetadata,
+                   imageMeta.image != nil {
+                    hasCustomControl = true
                     break
                 }
             }
-            guard hasMath else { return 0 }
+            guard hasCustomControl else { return 0 }
 
             var newGlyphs = Array(UnsafeBufferPointer(start: glyphs, count: count))
             var newProps = Array(UnsafeBufferPointer(start: props, count: count))
@@ -45,17 +50,24 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
 
             for i in 0..<count {
                 let charIdx = charIndexes[i]
-                guard charIdx < storage.length,
-                      let math = storage.attribute(.jotMathExpression, at: charIdx, effectiveRange: nil) as? JotMathExpressionAttribute else {
-                    continue
-                }
+                guard charIdx < storage.length else { continue }
 
-                if charIdx == math.span.fullRange.location {
-                    newGlyphs[i] = 0
-                    newProps[i] = .controlCharacter
-                } else {
-                    let codeUnit = nsText.character(at: charIdx)
-                    if codeUnit == 0x0A || codeUnit == 0x0D {
+                if let math = storage.attribute(.jotMathExpression, at: charIdx, effectiveRange: nil) as? JotMathExpressionAttribute {
+                    if charIdx == math.span.fullRange.location {
+                        newGlyphs[i] = 0
+                        newProps[i] = .controlCharacter
+                    } else {
+                        let codeUnit = nsText.character(at: charIdx)
+                        if codeUnit == 0x0A || codeUnit == 0x0D {
+                            newGlyphs[i] = 0
+                            newProps[i] = .controlCharacter
+                        } else {
+                            newProps[i] = .null
+                        }
+                    }
+                } else if let imageMeta = storage.attribute(.jotImage, at: charIdx, effectiveRange: nil) as? JotImageMetadata,
+                          imageMeta.image != nil {
+                    if charIdx == imageMeta.fullRange.location {
                         newGlyphs[i] = 0
                         newProps[i] = .controlCharacter
                     } else {
@@ -87,11 +99,17 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
         MainActor.assumeIsolated {
             guard let storage = layoutManager.textStorage,
                   charIndex >= 0,
-                  charIndex < storage.length,
-                  storage.attribute(.jotMathExpression, at: charIndex, effectiveRange: nil) != nil else {
+                  charIndex < storage.length else {
                 return action
             }
-            return .whitespace
+            if storage.attribute(.jotMathExpression, at: charIndex, effectiveRange: nil) != nil {
+                return .whitespace
+            }
+            if let imageMeta = storage.attribute(.jotImage, at: charIndex, effectiveRange: nil) as? JotImageMetadata,
+               imageMeta.image != nil {
+                return .whitespace
+            }
+            return action
         }
     }
 
@@ -106,17 +124,29 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
         MainActor.assumeIsolated {
             guard let storage = layoutManager.textStorage,
                   charIndex >= 0,
-                  charIndex < storage.length,
-                  let math = storage.attribute(.jotMathExpression, at: charIndex, effectiveRange: nil) as? JotMathExpressionAttribute else {
+                  charIndex < storage.length else {
                 return .zero
             }
-            if charIndex == math.span.fullRange.location {
-                let vPad: CGFloat = math.isCenteredBlock ? 4 : 1
+            if let math = storage.attribute(.jotMathExpression, at: charIndex, effectiveRange: nil) as? JotMathExpressionAttribute {
+                if charIndex == math.span.fullRange.location {
+                    let vPad: CGFloat = math.isCenteredBlock ? 4 : 1
+                    return NSRect(
+                        x: 0,
+                        y: -(math.layout.descent + vPad),
+                        width: math.layout.size.width,
+                        height: math.layout.size.height + vPad * 2
+                    )
+                }
+                return .zero
+            }
+            if let imageMeta = storage.attribute(.jotImage, at: charIndex, effectiveRange: nil) as? JotImageMetadata,
+               imageMeta.image != nil,
+               charIndex == imageMeta.fullRange.location {
                 return NSRect(
                     x: 0,
-                    y: -(math.layout.descent + vPad),
-                    width: math.layout.size.width,
-                    height: math.layout.size.height + vPad * 2
+                    y: -4,
+                    width: imageMeta.displaySize.width,
+                    height: imageMeta.displaySize.height + 8
                 )
             }
             return .zero
@@ -236,27 +266,34 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
         }
     }
 
+    /// Returns the rendered image rect in text-container coordinates for shared drawing and hit-testing.
+    public func imageContainerRect(for metadata: JotImageMetadata) -> NSRect? {
+        guard metadata.image != nil,
+              let storage = textStorage,
+              NSMaxRange(metadata.fullRange) <= storage.length else {
+            return nil
+        }
+        let glyphIndex = glyphIndexForCharacter(at: metadata.fullRange.location)
+        guard glyphIndex < numberOfGlyphs else { return nil }
+        let lineRect = lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+        let glyphLocation = location(forGlyphAt: glyphIndex)
+        return NSRect(
+            x: (lineRect.minX + glyphLocation.x).rounded(),
+            y: (lineRect.minY + glyphLocation.y - metadata.displaySize.height).rounded(),
+            width: metadata.displaySize.width,
+            height: metadata.displaySize.height
+        )
+    }
+
     private func drawImages(in storage: NSTextStorage, charRange: NSRange, origin: NSPoint) {
         storage.enumerateAttribute(.jotImage, in: charRange, options: []) { value, subrange, _ in
             guard let metadata = value as? JotImageMetadata,
-                  let image = metadata.image else {
+                  let image = metadata.image,
+                  subrange.location == metadata.fullRange.location,
+                  let containerRect = imageContainerRect(for: metadata) else {
                 return
             }
-            let glyphRange = self.glyphRange(forCharacterRange: subrange, actualCharacterRange: nil)
-            guard glyphRange.length > 0 else { return }
-
-            let container = self.textContainer(forGlyphAt: glyphRange.location, effectiveRange: nil)
-            let lineRect = self.lineFragmentRect(forGlyphAt: glyphRange.location, effectiveRange: nil)
-            let padding = container?.lineFragmentPadding ?? 0
-            let para = storage.attribute(.paragraphStyle, at: subrange.location, effectiveRange: nil) as? NSParagraphStyle
-            let indent = para?.firstLineHeadIndent ?? 0
-
-            let drawRect = NSRect(
-                x: (origin.x + padding + indent).rounded(),
-                y: (origin.y + lineRect.minY + 4).rounded(),
-                width: metadata.displaySize.width,
-                height: metadata.displaySize.height
-            )
+            let drawRect = containerRect.offsetBy(dx: origin.x, dy: origin.y)
             image.draw(
                 in: drawRect,
                 from: .zero,

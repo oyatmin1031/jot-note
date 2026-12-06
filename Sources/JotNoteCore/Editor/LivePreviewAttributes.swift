@@ -85,12 +85,12 @@ public struct JotImageMetadata: Hashable {
     }
 }
 
-/// Extension protocol allowing future tickets (tables, footnotes, images, math) to plug into live-preview styling.
+/// Extension protocol allowing rich Markdown blocks (tables, footnotes, images, math) to plug into live-preview styling.
 @MainActor
 public protocol LivePreviewExtension: AnyObject {
     func applyAdditionalPreview(
         to textStorage: NSTextStorage,
-        document: MarkdownParsedDocument,
+        note: ParsedMarkdownNote,
         activeRange: NSRange,
         baseFontSize: CGFloat
     )

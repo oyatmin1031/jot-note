@@ -248,7 +248,7 @@ struct ImageAssetTests {
         ![remote](https://example.com/pic.png "title")
         """
 
-        let document = MarkdownDocumentParser.parse(markdown)
+        let document = MarkdownNoteParser.parse(markdown)
         let spans = ImageLivePreviewExtension.parseImageSpans(in: document)
         #expect(spans.count == 3)
         #expect(spans[0].altText == "local")
@@ -522,5 +522,162 @@ struct ImageAssetTests {
         #expect(storage.attribute(.jotImage, at: 0, effectiveRange: nil) == nil)
         #expect((storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize == 15)
         #expect(editor.string == updatedMarkdown)
+    }
+
+    @Test("Inline image on non-standalone line renders after prefix text without overlapping and hit-tests both standalone and inline clicks")
+    func inlineNonStandaloneImageDrawingAndHitTesting() throws {
+        let noteFolder = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: noteFolder) }
+
+        let assetManager = AssetManager(noteFolderURL: noteFolder)
+        let smallImage = try makeSolidImage(width: 80, height: 40, color: .systemTeal)
+        let ref = try assetManager.saveImage(smallImage, preferredBaseName: "inline")
+
+        let (_, editor) = NoteEditorView.makeScrollView(fontSize: 15)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 400),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = editor.enclosingScrollView
+        editor.frame = NSRect(x: 0, y: 0, width: 560, height: 400)
+        editor.textContainer?.containerSize = NSSize(width: 528, height: CGFloat.greatestFiniteMagnitude)
+        editor.configureImageLivePreview(noteFolderURLProvider: { noteFolder })
+
+        let markdown = "prefix text \(ref) suffix\n\(ref)\nTail line"
+        editor.string = markdown
+        let ns = markdown as NSString
+        let tailLoc = ns.range(of: "Tail line").location
+        editor.setSelectedRange(NSRange(location: tailLoc, length: 0))
+
+        let layoutManager = try #require(editor.layoutManager)
+        let textContainer = try #require(editor.textContainer)
+        let storage = try #require(editor.textStorage)
+        layoutManager.ensureLayout(for: textContainer)
+
+        // 1. IME guard blocks handleInteractionClick on image
+        let inlineImgRange = ns.range(of: ref)
+        editor.setMarkedText("한", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: tailLoc, length: 0))
+        #expect(editor.handleInteractionClick(at: inlineImgRange.location, modifierFlags: []) == false)
+        editor.unmarkText()
+        editor.setSelectedRange(NSRange(location: tailLoc, length: 0))
+
+        let inlineMeta = try #require(storage.attribute(.jotImage, at: inlineImgRange.location, effectiveRange: nil) as? JotImageMetadata)
+        #expect(inlineMeta.displaySize == NSSize(width: 80, height: 40))
+
+        // Verify prefix text ends before image starts, and suffix text starts after image ends (no overlap).
+        let prefixEndGlyph = layoutManager.glyphIndexForCharacter(at: inlineImgRange.location - 1)
+        let prefixEndRect = layoutManager.boundingRect(forGlyphRange: NSRange(location: prefixEndGlyph, length: 1), in: textContainer)
+        let imageGlyph = layoutManager.glyphIndexForCharacter(at: inlineImgRange.location)
+        let imageGlyphLocation = layoutManager.location(forGlyphAt: imageGlyph)
+        let suffixLoc = ns.range(of: " suffix").location + 1
+        let suffixGlyph = layoutManager.glyphIndexForCharacter(at: suffixLoc)
+        let suffixGlyphLocation = layoutManager.location(forGlyphAt: suffixGlyph)
+
+        #expect(imageGlyphLocation.x >= prefixEndRect.maxX - 1)
+        #expect(suffixGlyphLocation.x >= imageGlyphLocation.x + inlineMeta.displaySize.width - 1)
+
+        // Exercise offscreen draw
+        let rep = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 560,
+            pixelsHigh: 400,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ))
+        let ctx = try #require(NSGraphicsContext(bitmapImageRep: rep))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = ctx
+        editor.draw(editor.bounds)
+        NSGraphicsContext.restoreGraphicsState()
+
+        // 2. Clicking on "prefix" does NOT hit the inline image
+        let lineRect = layoutManager.lineFragmentRect(forGlyphAt: imageGlyph, effectiveRange: nil)
+        let origin = editor.textContainerOrigin
+        let prefixClickInEditor = NSPoint(x: origin.x + textContainer.lineFragmentPadding + 8, y: origin.y + lineRect.midY)
+        let prefixEvent = try #require(NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: editor.convert(prefixClickInEditor, to: nil),
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 1,
+            clickCount: 1,
+            pressure: 1.0
+        ))
+        if let prefixHit = editor.interactionCharacterIndex(forMouseEvent: prefixEvent) {
+            #expect(prefixHit < inlineImgRange.location)
+            #expect(editor.handleInteractionClick(at: prefixHit, modifierFlags: []) == false)
+        }
+        #expect(storage.attribute(.jotImage, at: inlineImgRange.location, effectiveRange: nil) != nil)
+
+        // 3. Clicking on the rendered inline image area (after "prefix text ") hits the image and moves caret to NSMaxRange
+        let inlineImageClickX = origin.x + lineRect.minX + imageGlyphLocation.x + inlineMeta.displaySize.width / 2
+        let inlineImageClickY = origin.y + lineRect.midY
+        let inlineImgEvent = try #require(NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: editor.convert(NSPoint(x: inlineImageClickX, y: inlineImageClickY), to: nil),
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 2,
+            clickCount: 1,
+            pressure: 1.0
+        ))
+        editor.mouseDown(with: inlineImgEvent)
+        #expect(editor.selectedRange().location == NSMaxRange(inlineImgRange))
+        #expect(storage.attribute(.jotImage, at: inlineImgRange.location, effectiveRange: nil) == nil)
+
+        // 4. Standalone image line click hits standalone image and misses outside its right edge
+        editor.setSelectedRange(NSRange(location: tailLoc, length: 0))
+        layoutManager.ensureLayout(for: textContainer)
+        let standaloneRange = ns.range(of: ref, options: [], range: NSRange(location: NSMaxRange(inlineImgRange), length: ns.length - NSMaxRange(inlineImgRange)))
+        let standaloneGlyph = layoutManager.glyphIndexForCharacter(at: standaloneRange.location)
+        let standaloneLineRect = layoutManager.lineFragmentRect(forGlyphAt: standaloneGlyph, effectiveRange: nil)
+        let standaloneLoc = layoutManager.location(forGlyphAt: standaloneGlyph)
+
+        let outsideStandaloneClick = NSPoint(
+            x: origin.x + standaloneLineRect.minX + standaloneLoc.x + 200,
+            y: origin.y + standaloneLineRect.midY
+        )
+        let outsideStandaloneEvent = try #require(NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: editor.convert(outsideStandaloneClick, to: nil),
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 3,
+            clickCount: 1,
+            pressure: 1.0
+        ))
+        #expect(editor.interactionCharacterIndex(forMouseEvent: outsideStandaloneEvent) == nil)
+
+        let standaloneClick = NSPoint(
+            x: origin.x + standaloneLineRect.minX + standaloneLoc.x + 40,
+            y: origin.y + standaloneLineRect.midY
+        )
+        let standaloneEvent = try #require(NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: editor.convert(standaloneClick, to: nil),
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 4,
+            clickCount: 1,
+            pressure: 1.0
+        ))
+        editor.mouseDown(with: standaloneEvent)
+        #expect(editor.selectedRange().location == NSMaxRange(standaloneRange))
+        #expect(storage.attribute(.jotImage, at: standaloneRange.location, effectiveRange: nil) == nil)
     }
 }
