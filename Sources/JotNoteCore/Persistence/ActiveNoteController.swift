@@ -129,6 +129,33 @@ public final class ActiveNoteController {
     /// Flushes or cleans up the current Active Note, then switches to a fresh empty Note.
     public func startNewNote() {
         flush()
+        resetToFreshEmptyNote()
+    }
+
+    /// Flushes the current Active Note, switches to `newFolderURL` (leaving old Notes untouched),
+    /// ensures the new Note Folder exists, and starts a fresh empty Active Note there.
+    public func switchNoteFolder(to newFolderURL: URL) throws {
+        let targetURL = newFolderURL.standardizedFileURL
+        if targetURL == folderManager.noteFolderURL {
+            try folderManager.ensureNoteFolderExists()
+            return
+        }
+
+        flush()
+
+        let previousPath = preferences.noteFolderPath
+        preferences.noteFolderPath = targetURL.path
+        do {
+            try folderManager.ensureNoteFolderExists()
+        } catch {
+            preferences.noteFolderPath = previousPath
+            throw error
+        }
+
+        resetToFreshEmptyNote()
+    }
+
+    private func resetToFreshEmptyNote() {
         activeNoteURL = nil
         text = ""
         hasPendingWrite = false

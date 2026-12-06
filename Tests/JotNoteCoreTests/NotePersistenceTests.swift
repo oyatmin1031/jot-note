@@ -405,4 +405,78 @@ struct NotePersistenceTests {
         try await Task.sleep(nanoseconds: 100_000_000)
         #expect(firedValues == [2])
     }
+
+    @Test("NoteFolderManager.openInFinder ensures folder exists and opens current Note Folder URL")
+    func openInFinderEnsuresAndOpensFolder() throws {
+        let tempRoot = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let folderURL = tempRoot.appendingPathComponent("JotNote", isDirectory: true)
+        let preferences = InMemoryPreferencesStore(noteFolderPath: folderURL.path)
+        let folderManager = NoteFolderManager(preferences: preferences, defaultFolderURL: folderURL)
+
+        var openedURLs: [URL] = []
+        let opened = try folderManager.openInFinder { url in
+            openedURLs.append(url)
+            return true
+        }
+
+        #expect(opened)
+        #expect(FileManager.default.fileExists(atPath: folderURL.path))
+        #expect(openedURLs == [folderURL.standardizedFileURL])
+    }
+
+    @Test("switchNoteFolder flushes old Note, leaves old Notes untouched, creates new folder, and starts fresh Active Note")
+    func switchNoteFolderBehavior() throws {
+        let tempRoot = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let folderA = tempRoot.appendingPathComponent("FolderA", isDirectory: true)
+        let folderB = tempRoot.appendingPathComponent("FolderB", isDirectory: true)
+
+        let preferences = InMemoryPreferencesStore(noteFolderPath: folderA.path)
+        let folderManager = NoteFolderManager(preferences: preferences, defaultFolderURL: folderA)
+        let scheduler = ManualDebounceScheduler()
+        let controller = ActiveNoteController(
+            preferences: preferences,
+            folderManager: folderManager,
+            autosaveScheduler: scheduler
+        )
+        try controller.restoreActiveNote()
+
+        // Create and edit an Active Note in folderA with a pending unsaved edit
+        controller.editorTextDidChange("Old note line 1")
+        scheduler.firePending()
+        let oldNoteURL = try #require(controller.activeNoteURL)
+        controller.editorTextDidChange("Old note line 1\nPending line 2")
+        #expect(scheduler.hasPendingAction)
+
+        var reloadedTexts: [String] = []
+        controller.onTextReloaded = { reloadedTexts.append($0) }
+
+        try controller.switchNoteFolder(to: folderB)
+
+        // Old Note in folderA was flushed and remains untouched in folderA
+        #expect(try String(contentsOf: oldNoteURL, encoding: .utf8) == "Old note line 1\nPending line 2")
+        #expect(try markdownFiles(in: folderA).count == 1)
+
+        // New folder exists, preferences updated, fresh empty Active Note started
+        #expect(FileManager.default.fileExists(atPath: folderB.path))
+        #expect(preferences.noteFolderPath == folderB.standardizedFileURL.path)
+        #expect(preferences.activeNotePath == nil)
+        #expect(controller.activeNoteURL == nil)
+        #expect(controller.text == "")
+        #expect(controller.saveStatus == .idle)
+        #expect(reloadedTexts == [""])
+        #expect(try markdownFiles(in: folderB).isEmpty)
+
+        // Typing after switch creates new Note in folderB, leaving folderA untouched
+        controller.editorTextDidChange("New folder note")
+        scheduler.firePending()
+        let newNoteURL = try #require(controller.activeNoteURL)
+        #expect(newNoteURL.deletingLastPathComponent().standardizedFileURL == folderB.standardizedFileURL)
+        #expect(try markdownFiles(in: folderA).count == 1)
+        #expect(try markdownFiles(in: folderB).count == 1)
+        #expect(try String(contentsOf: newNoteURL, encoding: .utf8) == "New folder note")
+    }
 }

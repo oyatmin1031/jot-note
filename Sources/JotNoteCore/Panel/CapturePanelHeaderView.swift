@@ -50,6 +50,11 @@ public final class CapturePanelHeaderView: NSView {
         pinButton.contentTintColor = isPinned ? .controlAccentColor : .secondaryLabelColor
         pinButton.toolTip = isPinned ? "Unpin Panel (⇧⌘P)" : "Pin Panel (⇧⌘P)"
         pinButton.setAccessibilityValue(isPinned ? "Pinned" : "Unpinned")
+        pinButton.wantsLayer = true
+        pinButton.layer?.cornerRadius = 5
+        pinButton.layer?.backgroundColor = isPinned
+            ? NSColor.controlAccentColor.withAlphaComponent(0.14).cgColor
+            : NSColor.clear.cgColor
     }
 
     @objc private func handleNewNote() {

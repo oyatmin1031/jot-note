@@ -1,10 +1,16 @@
 import AppKit
+import Carbon.HIToolbox
 
 /// Floating resizable `NSPanel` for quick Markdown capture that adapts to Light/Dark appearance.
 @MainActor
 public final class CapturePanel: NSPanel {
     public var onNewNoteShortcut: (() -> Void)?
     public var onTogglePinShortcut: (() -> Void)?
+    public var onZoomInShortcut: (() -> Void)?
+    public var onZoomOutShortcut: (() -> Void)?
+    public var onResetZoomShortcut: (() -> Void)?
+    public var onOpenNoteFolderShortcut: (() -> Void)?
+    public var onOpenSettingsShortcut: (() -> Void)?
 
     public let headerView: CapturePanelHeaderView
     public let editorScrollView: NSScrollView
@@ -39,18 +45,49 @@ public final class CapturePanel: NSPanel {
     }
 
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let chars = event.charactersIgnoringModifiers?.lowercased()
+        let keyCode = Int(event.keyCode)
 
-        if flags == [.command], chars == "n" {
+        if flags == [.command], chars == "n" || keyCode == kVK_ANSI_N {
             onNewNoteShortcut?()
             return true
         }
-        if flags == [.command, .shift], chars == "p" {
+        if flags == [.command, .shift], chars == "p" || keyCode == kVK_ANSI_P {
             onTogglePinShortcut?()
             return true
         }
+        if isZoomInKey(flags: flags, chars: chars, keyCode: keyCode) {
+            onZoomInShortcut?()
+            return true
+        }
+        if flags == [.command], chars == "-" || keyCode == kVK_ANSI_Minus || keyCode == kVK_ANSI_KeypadMinus {
+            onZoomOutShortcut?()
+            return true
+        }
+        if flags == [.command], chars == "0" || keyCode == kVK_ANSI_0 || keyCode == kVK_ANSI_Keypad0 {
+            onResetZoomShortcut?()
+            return true
+        }
+        if flags == [.command, .shift], chars == "o" || keyCode == kVK_ANSI_O {
+            onOpenNoteFolderShortcut?()
+            return true
+        }
+        if flags == [.command], chars == "," || keyCode == kVK_ANSI_Comma {
+            onOpenSettingsShortcut?()
+            return true
+        }
         return super.performKeyEquivalent(with: event)
+    }
+
+    private func isZoomInKey(flags: NSEvent.ModifierFlags, chars: String?, keyCode: Int) -> Bool {
+        if flags == [.command] {
+            return chars == "=" || chars == "+" || keyCode == kVK_ANSI_Equal || keyCode == kVK_ANSI_KeypadPlus
+        }
+        if flags == [.command, .shift] {
+            return chars == "+" || chars == "=" || keyCode == kVK_ANSI_Equal
+        }
+        return false
     }
 
     private func configureWindow() {
