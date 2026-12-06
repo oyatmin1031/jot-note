@@ -3,7 +3,126 @@ import AppKit
 /// Custom `NSLayoutManager` that draws bullets, task checkboxes, horizontal rules, and blockquote bars
 /// without mutating `NSTextStorage.string`.
 @MainActor
-public final class LivePreviewLayoutManager: NSLayoutManager {
+public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
+    public override init() {
+        super.init()
+        delegate = self
+    }
+
+    public required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        delegate = self
+    }
+
+    public nonisolated func layoutManager(
+        _ layoutManager: NSLayoutManager,
+        shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
+        properties props: UnsafePointer<NSLayoutManager.GlyphProperty>,
+        characterIndexes charIndexes: UnsafePointer<Int>,
+        font aFont: NSFont,
+        forGlyphRange glyphRange: NSRange
+    ) -> Int {
+        MainActor.assumeIsolated {
+            guard let storage = layoutManager.textStorage, storage.length > 0, glyphRange.length > 0 else {
+                return 0
+            }
+
+            let count = glyphRange.length
+            var hasMath = false
+            for i in 0..<count {
+                let charIdx = charIndexes[i]
+                if charIdx < storage.length,
+                   storage.attribute(.jotMathExpression, at: charIdx, effectiveRange: nil) != nil {
+                    hasMath = true
+                    break
+                }
+            }
+            guard hasMath else { return 0 }
+
+            var newGlyphs = Array(UnsafeBufferPointer(start: glyphs, count: count))
+            var newProps = Array(UnsafeBufferPointer(start: props, count: count))
+            let nsText = storage.string as NSString
+
+            for i in 0..<count {
+                let charIdx = charIndexes[i]
+                guard charIdx < storage.length,
+                      let math = storage.attribute(.jotMathExpression, at: charIdx, effectiveRange: nil) as? JotMathExpressionAttribute else {
+                    continue
+                }
+
+                if charIdx == math.span.fullRange.location {
+                    newGlyphs[i] = 0
+                    newProps[i] = .controlCharacter
+                } else {
+                    let codeUnit = nsText.character(at: charIdx)
+                    if codeUnit == 0x0A || codeUnit == 0x0D {
+                        newGlyphs[i] = 0
+                        newProps[i] = .controlCharacter
+                    } else {
+                        newProps[i] = .null
+                    }
+                }
+            }
+
+            newGlyphs.withUnsafeBufferPointer { glyphBuf in
+                newProps.withUnsafeBufferPointer { propBuf in
+                    layoutManager.setGlyphs(
+                        glyphBuf.baseAddress!,
+                        properties: propBuf.baseAddress!,
+                        characterIndexes: charIndexes,
+                        font: aFont,
+                        forGlyphRange: glyphRange
+                    )
+                }
+            }
+            return count
+        }
+    }
+
+    public nonisolated func layoutManager(
+        _ layoutManager: NSLayoutManager,
+        shouldUse action: NSLayoutManager.ControlCharacterAction,
+        forControlCharacterAt charIndex: Int
+    ) -> NSLayoutManager.ControlCharacterAction {
+        MainActor.assumeIsolated {
+            guard let storage = layoutManager.textStorage,
+                  charIndex >= 0,
+                  charIndex < storage.length,
+                  storage.attribute(.jotMathExpression, at: charIndex, effectiveRange: nil) != nil else {
+                return action
+            }
+            return .whitespace
+        }
+    }
+
+    public nonisolated func layoutManager(
+        _ layoutManager: NSLayoutManager,
+        boundingBoxForControlGlyphAt glyphIndex: Int,
+        for textContainer: NSTextContainer,
+        proposedLineFragment proposedRect: NSRect,
+        glyphPosition: NSPoint,
+        characterIndex charIndex: Int
+    ) -> NSRect {
+        MainActor.assumeIsolated {
+            guard let storage = layoutManager.textStorage,
+                  charIndex >= 0,
+                  charIndex < storage.length,
+                  let math = storage.attribute(.jotMathExpression, at: charIndex, effectiveRange: nil) as? JotMathExpressionAttribute else {
+                return .zero
+            }
+            if charIndex == math.span.fullRange.location {
+                let vPad: CGFloat = math.isCenteredBlock ? 4 : 1
+                return NSRect(
+                    x: 0,
+                    y: -(math.layout.descent + vPad),
+                    width: math.layout.size.width,
+                    height: math.layout.size.height + vPad * 2
+                )
+            }
+            return .zero
+        }
+    }
+
     public override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
         guard let storage = textStorage, storage.length > 0 else { return }
@@ -25,6 +144,7 @@ public final class LivePreviewLayoutManager: NSLayoutManager {
         drawBullets(in: storage, charRange: charRange, origin: origin)
         drawCheckboxes(in: storage, charRange: charRange, origin: origin)
         drawImages(in: storage, charRange: charRange, origin: origin)
+        drawMathExpressions(in: storage, charRange: charRange, origin: origin)
     }
 
     private func drawBlockquoteBars(in storage: NSTextStorage, charRange: NSRange, origin: NSPoint) {
@@ -144,6 +264,35 @@ public final class LivePreviewLayoutManager: NSLayoutManager {
                 fraction: 1.0,
                 respectFlipped: true,
                 hints: nil
+            )
+        }
+    }
+
+    private func drawMathExpressions(in storage: NSTextStorage, charRange: NSRange, origin: NSPoint) {
+        guard let cgContext = NSGraphicsContext.current?.cgContext else { return }
+        storage.enumerateAttribute(.jotMathExpression, in: charRange, options: []) { value, subrange, _ in
+            guard let math = value as? JotMathExpressionAttribute else { return }
+            let headChar = math.span.fullRange.location
+            guard NSLocationInRange(headChar, subrange) || subrange.location == headChar else { return }
+            let glyphIndex = self.glyphIndexForCharacter(at: headChar)
+            guard glyphIndex < self.numberOfGlyphs else { return }
+
+            let lineRect = self.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+            let glyphLocation = self.location(forGlyphAt: glyphIndex)
+            let drawX = origin.x + lineRect.minX + glyphLocation.x
+            let drawY = origin.y + lineRect.minY + glyphLocation.y - math.layout.ascent
+            let drawRect = NSRect(
+                x: drawX,
+                y: drawY,
+                width: math.layout.size.width,
+                height: math.layout.size.height
+            )
+            MathExpressionRenderer.draw(
+                math.layout,
+                in: drawRect,
+                textColor: .textColor,
+                context: cgContext,
+                isFlipped: true
             )
         }
     }

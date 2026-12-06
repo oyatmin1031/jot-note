@@ -362,6 +362,13 @@ public final class LivePreviewController {
                 return urlOpener(url)
             }
         }
+
+        if let math = textStorage.attribute(.jotMathExpression, at: characterIndex, effectiveRange: nil) as? JotMathExpressionAttribute {
+            guard !textView.hasMarkedText() else { return false }
+            let target = min(max(0, math.span.contentRange.location), textStorage.length)
+            textView.setSelectedRange(NSRange(location: target, length: 0))
+            return true
+        }
         return false
     }
 
