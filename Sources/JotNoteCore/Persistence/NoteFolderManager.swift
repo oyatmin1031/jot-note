@@ -6,13 +6,6 @@ public final class NoteFolderManager {
     private let fileManager: FileManager
     private let defaultFolderURL: URL
 
-    private static let fallbackTimestampFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd HH-mm-ss"
-        return formatter
-    }()
-
     public init(
         preferences: PreferencesStore,
         fileManager: FileManager = .default,
@@ -76,11 +69,43 @@ public final class NoteFolderManager {
         return standardized
     }
 
+    private func canonicalFileURL(for url: URL) -> URL {
+        let standardized = url.standardizedFileURL
+        let parent = canonicalURL(for: standardized.deletingLastPathComponent())
+        return parent
+            .appendingPathComponent(standardized.lastPathComponent, isDirectory: standardized.hasDirectoryPath)
+            .standardizedFileURL
+    }
+
     /// Allocates a collision-free `.md` URL inside the Note Folder for a newly created Note.
     public func allocateNewNoteURL(at date: Date = Date()) throws -> URL {
+        let baseName = NoteFilenameDeriver.fallbackBaseName(for: date)
+        return try resolveUniqueNoteURL(baseName: baseName, excluding: nil)
+    }
+
+    /// Resolves a collision-free `.md` URL inside the Note Folder for `baseName`,
+    /// never treating `currentURL` (including case-only variants on APFS) as a collision.
+    public func resolveUniqueNoteURL(baseName: String, excluding currentURL: URL? = nil) throws -> URL {
         let folderURL = try ensureNoteFolderExists()
-        let baseName = "Untitled \(Self.fallbackTimestampFormatter.string(from: date))"
-        return uniqueNoteURL(baseName: baseName, in: folderURL)
+        return uniqueNoteURL(baseName: baseName, in: folderURL, excluding: currentURL)
+    }
+
+    /// Renames an existing Note `.md` file from `sourceURL` to `destinationURL`, supporting case-only renames.
+    public func renameNote(from sourceURL: URL, to destinationURL: URL) throws {
+        try ensureNoteFolderExists()
+        let canonicalSource = canonicalFileURL(for: sourceURL)
+        let canonicalDestination = canonicalFileURL(for: destinationURL)
+        guard canonicalSource.path != canonicalDestination.path else { return }
+
+        if fileManager.fileExists(atPath: canonicalDestination.path),
+           !isSameFile(canonicalSource, canonicalDestination) {
+            throw CocoaError(.fileWriteFileExists)
+        }
+
+        if Darwin.rename(canonicalSource.path, canonicalDestination.path) != 0 {
+            let code = POSIXErrorCode(rawValue: errno) ?? .EIO
+            throw POSIXError(code)
+        }
     }
 
     /// Writes UTF-8 Note text atomically to `url`.
@@ -101,19 +126,48 @@ public final class NoteFolderManager {
         try fileManager.removeItem(at: url)
     }
 
-    private func uniqueNoteURL(baseName: String, in folderURL: URL) -> URL {
+    private func uniqueNoteURL(baseName: String, in folderURL: URL, excluding currentURL: URL?) -> URL {
         let firstCandidate = folderURL.appendingPathComponent("\(baseName).md", isDirectory: false)
-        if !fileManager.fileExists(atPath: firstCandidate.path) {
+        if isCandidateAvailable(firstCandidate, excluding: currentURL) {
             return firstCandidate
         }
 
         var suffix = 2
         while true {
             let candidate = folderURL.appendingPathComponent("\(baseName) \(suffix).md", isDirectory: false)
-            if !fileManager.fileExists(atPath: candidate.path) {
+            if isCandidateAvailable(candidate, excluding: currentURL) {
                 return candidate
             }
             suffix += 1
         }
+    }
+
+    private func isCandidateAvailable(_ candidate: URL, excluding currentURL: URL?) -> Bool {
+        if !fileManager.fileExists(atPath: candidate.path) {
+            return true
+        }
+        guard let currentURL else {
+            return false
+        }
+        return isSameFile(candidate, currentURL)
+    }
+
+    private func isSameFile(_ lhs: URL, _ rhs: URL) -> Bool {
+        let canonicalLHS = canonicalFileURL(for: lhs)
+        let canonicalRHS = canonicalFileURL(for: rhs)
+        if canonicalLHS.path == canonicalRHS.path {
+            return true
+        }
+        guard
+            let lhsAttrs = try? fileManager.attributesOfItem(atPath: canonicalLHS.path),
+            let rhsAttrs = try? fileManager.attributesOfItem(atPath: canonicalRHS.path),
+            let lhsDev = lhsAttrs[.systemNumber] as? NSNumber,
+            let rhsDev = rhsAttrs[.systemNumber] as? NSNumber,
+            let lhsIno = lhsAttrs[.systemFileNumber] as? NSNumber,
+            let rhsIno = rhsAttrs[.systemFileNumber] as? NSNumber
+        else {
+            return false
+        }
+        return lhsDev == rhsDev && lhsIno == rhsIno
     }
 }

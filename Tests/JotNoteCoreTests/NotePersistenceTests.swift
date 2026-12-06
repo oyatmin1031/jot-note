@@ -189,7 +189,7 @@ struct NotePersistenceTests {
         try controller.restoreActiveNote()
 
         // Edit first Note without firing debounce yet, then immediately start a New Note.
-        controller.editorTextDidChange("First note body")
+        controller.editorTextDidChange("\nFirst note body")
         #expect(scheduler.hasPendingAction)
 
         controller.startNewNote()
@@ -202,18 +202,18 @@ struct NotePersistenceTests {
         var files = try markdownFiles(in: folderURL)
         #expect(files.count == 1)
         let firstURL = files[0]
-        #expect(try String(contentsOf: firstURL, encoding: .utf8) == "First note body")
+        #expect(try String(contentsOf: firstURL, encoding: .utf8) == "\nFirst note body")
 
         // Type second Note in the same timestamp second -> resolves filename collision without overwriting first Note.
-        controller.editorTextDidChange("Second note body")
+        controller.editorTextDidChange("\nSecond note body")
         scheduler.firePending()
 
         files = try markdownFiles(in: folderURL)
         #expect(files.count == 2)
         let secondURL = try #require(controller.activeNoteURL)
         #expect(secondURL.lastPathComponent.hasSuffix(" 2.md"))
-        #expect(try String(contentsOf: firstURL, encoding: .utf8) == "First note body")
-        #expect(try String(contentsOf: secondURL, encoding: .utf8) == "Second note body")
+        #expect(try String(contentsOf: firstURL, encoding: .utf8) == "\nFirst note body")
+        #expect(try String(contentsOf: secondURL, encoding: .utf8) == "\nSecond note body")
     }
 
     @Test("Clearing all text from an Active Note and starting a new Note or quitting deletes the empty .md file")
