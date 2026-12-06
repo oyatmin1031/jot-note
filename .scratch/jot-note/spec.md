@@ -76,7 +76,7 @@ Jot Note is a lightweight, menu-bar-resident macOS application that opens a floa
 - App-managed database (SQLite, Core Data, SwiftData) or custom cloud sync engine.
 - Mac App Store distribution and App Sandbox entitlements.
 - WYSIWYG cell-by-cell table editors or visual LaTeX formula builders (clicking a table or math block switches to raw Markdown).
-- Multi-window editing (only one `Active Note` in one `Capture Panel` at a time).
+- ~~Multi-window editing (only one `Active Note` in one `Capture Panel` at a time).~~ Superseded: Note Windows are now in scope alongside the single Capture Panel; see `docs/adr/0003-single-capture-panel-plus-note-windows.md`.
 - Non-image file attachments or PDF embedding.
 
 ## Further Notes
