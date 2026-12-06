@@ -57,6 +57,7 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
     private let screenProvider: ScreenProvider
     private var previousApplicationPID: pid_t?
     private var isApplyingProgrammaticTextUpdate = false
+    private var boundActiveNoteControllerID: ObjectIdentifier?
 
     public init(
         preferences: PreferencesStore,
@@ -96,6 +97,14 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
     /// Binds an `ActiveNoteController` to sync editor text, header title/status, autosave, and New Note actions.
     public func bind(activeNoteController: ActiveNoteController) {
         self.activeNoteController = activeNoteController
+        let controllerID = ObjectIdentifier(activeNoteController)
+        if boundActiveNoteControllerID != controllerID {
+            boundActiveNoteControllerID = controllerID
+            let previousIMECheck = activeNoteController.isComposingIME
+            activeNoteController.isComposingIME = { [weak self] in
+                previousIMECheck() || (self?.editorView.hasMarkedText() ?? false)
+            }
+        }
         activeNoteController.onStateDidChange = { [weak self] state in
             self?.applyActiveNoteState(state)
         }
