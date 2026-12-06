@@ -15,8 +15,14 @@ open class NoteEditorView: NSTextView {
     /// Extension hook for `Cmd+Enter` checklist toggling.
     public var onCommandEnter: (() -> Bool)?
 
+    /// Optional Asset manager used to auto-save pasted or dropped images into `<Note Folder>/assets/`.
+    public var assetManager: AssetManager?
+
     /// Native live-preview controller managing inline formatting, syntax hiding, and click interactions.
     public let livePreviewController = LivePreviewController()
+
+    /// Installed image live-preview extension when configured for a Note Folder.
+    public private(set) var imageLivePreviewExtension: ImageLivePreviewExtension?
 
     private var isApplyingLivePreview = false
     private var isUnmarkingText = false
@@ -137,6 +143,213 @@ open class NoteEditorView: NSTextView {
         livePreviewController.toggleCheckboxOnCurrentLine(in: self)
     }
 
+    open override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(NSText.paste(_:)),
+           assetManager != nil,
+           Self.pasteboardHasInsertableImage(.general) {
+            return true
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    open override func paste(_ sender: Any?) {
+        if handlePaste(from: .general) {
+            return
+        }
+        super.paste(sender)
+    }
+
+    /// Saves image data or image file URLs from `pasteboard` into `assets/` and inserts `![](assets/<filename>)`.
+    /// Returns `false` for plain-text pasteboards so normal text pasting remains intact.
+    @discardableResult
+    public func handlePaste(from pasteboard: NSPasteboard) -> Bool {
+        guard let assetManager else { return false }
+        let references = Self.saveImagesFromPasteboard(pasteboard, using: assetManager)
+        guard !references.isEmpty else { return false }
+        if hasMarkedText() {
+            unmarkText()
+        }
+        return insertMarkdownReferences(references)
+    }
+
+    open override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if assetManager != nil, Self.pasteboardHasInsertableImage(sender.draggingPasteboard) {
+            return .copy
+        }
+        return super.draggingEntered(sender)
+    }
+
+    open override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if assetManager != nil, Self.pasteboardHasInsertableImage(sender.draggingPasteboard) {
+            return .copy
+        }
+        return super.draggingUpdated(sender)
+    }
+
+    open override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let insertionLocation: Int?
+        if window != nil {
+            let pointInView = convert(sender.draggingLocation, from: nil)
+            insertionLocation = characterIndexForInsertion(at: pointInView)
+        } else {
+            insertionLocation = nil
+        }
+
+        if handleImageDrop(from: sender.draggingPasteboard, at: insertionLocation) {
+            return true
+        }
+        return super.performDragOperation(sender)
+    }
+
+    /// Saves dragged image files (or image data) from `pasteboard` into `assets/` and inserts `![](assets/<filename>)`.
+    @discardableResult
+    public func handleImageDrop(from pasteboard: NSPasteboard, at insertionLocation: Int? = nil) -> Bool {
+        guard let assetManager else { return false }
+        let references = Self.saveImagesFromPasteboard(pasteboard, using: assetManager)
+        guard !references.isEmpty else { return false }
+        if hasMarkedText() {
+            unmarkText()
+        }
+        let targetRange = insertionLocation.map { NSRange(location: $0, length: 0) }
+        return insertMarkdownReferences(references, at: targetRange)
+    }
+
+    private func insertMarkdownReferences(_ references: [String], at targetRange: NSRange? = nil) -> Bool {
+        guard !references.isEmpty, let storage = textStorage else { return false }
+        let joined = references.joined(separator: "\n")
+        let rawRange = targetRange ?? selectedRange()
+        let clampedLocation = min(max(0, rawRange.location), storage.length)
+        let clampedLength = min(max(0, rawRange.length), storage.length - clampedLocation)
+        let replaceRange = NSRange(location: clampedLocation, length: clampedLength)
+        guard shouldChangeText(in: replaceRange, replacementString: joined) else {
+            return false
+        }
+        storage.replaceCharacters(in: replaceRange, with: joined)
+        didChangeText()
+        let caret = clampedLocation + (joined as NSString).length
+        setSelectedRange(NSRange(location: caret, length: 0))
+        return true
+    }
+
+    /// Configures inline image live-preview rendering for local Assets and `https://` URLs.
+    public func configureImageLivePreview(
+        noteFolderURLProvider: @escaping () -> URL,
+        urlSession: URLSession = .shared
+    ) {
+        livePreviewController.extensions.removeAll { $0 is ImageLivePreviewExtension }
+
+        let imageExtension = ImageLivePreviewExtension(
+            noteFolderURLProvider: noteFolderURLProvider,
+            availableWidthProvider: { [weak self] in
+                guard let self else { return 480 }
+                let containerWidth = self.textContainer?.size.width ?? 0
+                let effectiveWidth = containerWidth > 120 ? containerWidth : max(120, self.bounds.width - self.textContainerInset.width * 2)
+                let padding = (self.textContainer?.lineFragmentPadding ?? 5) * 2
+                return max(120, effectiveWidth - padding)
+            },
+            urlSession: urlSession,
+            onRemoteImageLoaded: { [weak self] in
+                self?.refreshPreviewAfterAsyncImageLoad()
+            }
+        )
+        imageLivePreviewExtension = imageExtension
+        livePreviewController.extensions.append(imageExtension)
+        requestLivePreviewPassIfAllowed()
+    }
+
+    private func refreshPreviewAfterAsyncImageLoad() {
+        guard !hasMarkedText() else { return }
+        requestLivePreviewPassIfAllowed()
+        if let layoutManager, let textContainer {
+            layoutManager.invalidateLayout(forCharacterRange: NSRange(location: 0, length: textStorage?.length ?? 0), actualCharacterRange: nil)
+            layoutManager.ensureLayout(for: textContainer)
+        }
+        needsDisplay = true
+    }
+
+    open override func setFrameSize(_ newSize: NSSize) {
+        let widthChanged = abs(bounds.width - newSize.width) > 0.5
+        super.setFrameSize(newSize)
+        if widthChanged, imageLivePreviewExtension != nil {
+            requestLivePreviewPassIfAllowed()
+        }
+    }
+
+    private static let directImagePasteboardTypes: [(type: NSPasteboard.PasteboardType, fileExtension: String)] = [
+        (.png, "png"),
+        (NSPasteboard.PasteboardType("public.jpeg"), "jpg"),
+        (NSPasteboard.PasteboardType("com.compuserve.gif"), "gif"),
+        (NSPasteboard.PasteboardType("org.webmproject.webp"), "webp"),
+        (NSPasteboard.PasteboardType("public.heic"), "heic")
+    ]
+
+    private static func imageFileURLs(from pasteboard: NSPasteboard) -> [URL] {
+        guard let urls = pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL] else {
+            return []
+        }
+        return urls.filter { $0.isFileURL && AssetManager.isSupportedImageExtension($0.pathExtension) }
+    }
+
+    private static func pasteboardHasInsertableImage(_ pasteboard: NSPasteboard) -> Bool {
+        if !imageFileURLs(from: pasteboard).isEmpty {
+            return true
+        }
+        let types = Set(pasteboard.types ?? [])
+        if types.contains(.rtf) && types.contains(.string) {
+            return false
+        }
+        if directImagePasteboardTypes.contains(where: { types.contains($0.type) }) || types.contains(.tiff) {
+            return true
+        }
+        if pasteboard.string(forType: .string) == nil,
+           pasteboard.canReadObject(forClasses: [NSImage.self], options: nil) {
+            return true
+        }
+        return false
+    }
+
+    private static func saveImagesFromPasteboard(
+        _ pasteboard: NSPasteboard,
+        using assetManager: AssetManager
+    ) -> [String] {
+        let fileURLs = imageFileURLs(from: pasteboard)
+        if !fileURLs.isEmpty {
+            return fileURLs.compactMap { try? assetManager.saveImageFile(at: $0) }
+        }
+
+        let types = Set(pasteboard.types ?? [])
+        // Rich text copied from word processors often carries an extra bitmap snapshot alongside text; keep text paste intact.
+        if types.contains(.rtf) && types.contains(.string) {
+            return []
+        }
+
+        for candidate in directImagePasteboardTypes where types.contains(candidate.type) {
+            if let data = pasteboard.data(forType: candidate.type),
+               !data.isEmpty,
+               let ref = try? assetManager.saveImageData(data, fileExtension: candidate.fileExtension) {
+                return [ref]
+            }
+        }
+
+        if types.contains(.tiff),
+           let tiffData = pasteboard.data(forType: .tiff),
+           let image = NSImage(data: tiffData),
+           let ref = try? assetManager.saveImage(image) {
+            return [ref]
+        }
+
+        if pasteboard.string(forType: .string) == nil,
+           let images = pasteboard.readObjects(forClasses: [NSImage.self], options: nil) as? [NSImage],
+           !images.isEmpty {
+            return images.compactMap { try? assetManager.saveImage($0) }
+        }
+
+        return []
+    }
+
     open override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let isReturn = event.keyCode == 36 || event.charactersIgnoringModifiers == "\r"
@@ -255,6 +468,32 @@ open class NoteEditorView: NSTextView {
             }
         }
 
+        // Check rendered inline image hit on the line containing `charIndex`
+        var imageHitCharIndex: Int?
+        var imageHitMeta: JotImageMetadata?
+        storage.enumerateAttribute(.jotImage, in: lineRange, options: []) { value, range, stop in
+            if let meta = value as? JotImageMetadata, meta.image != nil {
+                imageHitCharIndex = range.location
+                imageHitMeta = meta
+                stop.pointee = true
+            }
+        }
+        if let imageChar = imageHitCharIndex, let meta = imageHitMeta {
+            let lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+            let para = storage.attribute(.paragraphStyle, at: imageChar, effectiveRange: nil) as? NSParagraphStyle
+            let indent = para?.firstLineHeadIndent ?? 0
+            let padding = textContainer.lineFragmentPadding
+            let imageRect = NSRect(
+                x: padding + indent,
+                y: lineRect.minY,
+                width: meta.displaySize.width,
+                height: lineRect.height
+            )
+            if imageRect.contains(containerPoint) {
+                return imageChar
+            }
+        }
+
         // For links, require the click to land on or right next to the glyph bounding rect
         let glyphRect = layoutManager.boundingRect(
             forGlyphRange: NSRange(location: glyphIndex, length: 1),
@@ -302,6 +541,15 @@ open class NoteEditorView: NSTextView {
         textColor = .textColor
         insertionPointColor = .textColor
         textContainerInset = NSSize(width: 16, height: 14)
+        registerForDraggedTypes([
+            .fileURL,
+            .png,
+            .tiff,
+            NSPasteboard.PasteboardType("public.jpeg"),
+            NSPasteboard.PasteboardType("com.compuserve.gif"),
+            NSPasteboard.PasteboardType("org.webmproject.webp"),
+            NSPasteboard.PasteboardType("public.heic")
+        ])
         applyEditorFontSize(PreferencesDefaults.editorFontSize)
     }
 }
