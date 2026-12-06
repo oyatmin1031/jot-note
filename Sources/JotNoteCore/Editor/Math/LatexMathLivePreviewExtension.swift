@@ -67,7 +67,7 @@ public final class LatexMathLivePreviewExtension: LivePreviewExtension {
             return
         }
 
-        let baseFont = NSFont.systemFont(ofSize: baseFontSize)
+        let baseFont = EditorFonts.body(size: baseFontSize)
         var appliedAnyMathControl = false
 
         for span in spans {
@@ -108,7 +108,7 @@ public final class LatexMathLivePreviewExtension: LivePreviewExtension {
 
             var attributes: [NSAttributedString.Key: Any] = [
                 .jotMathExpression: payload,
-                .font: NSFont.systemFont(ofSize: targetFontSize),
+                .font: EditorFonts.body(size: targetFontSize),
                 .foregroundColor: NSColor.clear
             ]
 
@@ -138,7 +138,7 @@ public final class LatexMathLivePreviewExtension: LivePreviewExtension {
         fontSize: CGFloat
     ) {
         let monoSize = max(10, (fontSize * 0.90).rounded())
-        let monoFont = NSFont.monospacedSystemFont(ofSize: monoSize, weight: .regular)
+        let monoFont = EditorFonts.code(size: monoSize, weight: .regular)
         let errorTint = NSColor.systemRed.withAlphaComponent(0.08)
 
         textStorage.removeAttribute(.jotMathExpression, range: span.fullRange)

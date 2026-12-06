@@ -78,6 +78,32 @@ public struct SettingsView: View {
                 }
 
                 GridRow {
+                    Text("Font")
+                        .font(.body)
+                        .gridColumnAlignment(.trailing)
+
+                    fontPicker(
+                        selection: model.editorFonts.bodyFamily,
+                        systemLabel: "System",
+                        families: bodyFamilies,
+                        onSelect: { model.setBodyFontFamily($0) }
+                    )
+                }
+
+                GridRow {
+                    Text("Code Font")
+                        .font(.body)
+                        .gridColumnAlignment(.trailing)
+
+                    fontPicker(
+                        selection: model.editorFonts.codeFamily,
+                        systemLabel: "System Monospaced",
+                        families: codeFamilies,
+                        onSelect: { model.setCodeFontFamily($0) }
+                    )
+                }
+
+                GridRow {
                     Text("Launch at Login")
                         .font(.body)
                         .gridColumnAlignment(.trailing)
@@ -100,6 +126,31 @@ public struct SettingsView: View {
         }
         .padding(20)
         .frame(width: 460)
+    }
+
+    private var bodyFamilies: [String] { EditorFonts.availableBodyFamilies() }
+    private var codeFamilies: [String] { EditorFonts.availableCodeFamilies() }
+
+    private func fontPicker(
+        selection: String?,
+        systemLabel: String,
+        families: [String],
+        onSelect: @escaping (String?) -> Void
+    ) -> some View {
+        // Empty string tags the system default so the Picker selection stays non-optional.
+        Picker("", selection: Binding(
+            get: { selection ?? "" },
+            set: { onSelect($0.isEmpty ? nil : $0) }
+        )) {
+            Text(systemLabel).tag("")
+            Divider()
+            ForEach(families, id: \.self) { family in
+                Text(family).font(.custom(family, size: 13)).tag(family)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .frame(maxWidth: 200, alignment: .leading)
     }
 
     private func abbreviatedPath(_ path: String) -> String {

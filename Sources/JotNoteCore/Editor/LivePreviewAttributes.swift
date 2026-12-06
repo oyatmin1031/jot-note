@@ -9,12 +9,24 @@ public extension NSAttributedString.Key {
     static let jotBlockquoteDepth = NSAttributedString.Key("jotnote.blockquoteDepth")
     static let jotHorizontalRule = NSAttributedString.Key("jotnote.horizontalRule")
     static let jotCodeBlock = NSAttributedString.Key("jotnote.codeBlock")
+    static let jotInlineCode = NSAttributedString.Key("jotnote.inlineCode")
+    static let jotIndentGuides = NSAttributedString.Key("jotnote.indentGuides")
     static let jotCodeBackground = NSAttributedString.Key("jotnote.codeBackground")
     static let jotImage = NSAttributedString.Key("jotnote.image")
     static let jotMathExpression = NSAttributedString.Key("jotnote.mathExpression")
     static let jotTable = NSAttributedString.Key("jotnote.table")
     static let jotFootnoteReference = NSAttributedString.Key("jotnote.footnoteReference")
     static let jotFootnoteDefinition = NSAttributedString.Key("jotnote.footnoteDefinition")
+}
+
+/// Indent-guide positions for one nested list line.
+public struct JotIndentGuides: Hashable, Sendable {
+    /// X offsets (from the line fragment's padding edge) of each ancestor's bullet center.
+    public let renderedOffsets: [CGFloat]
+
+    public init(renderedOffsets: [CGFloat]) {
+        self.renderedOffsets = renderedOffsets
+    }
 }
 
 /// Metadata attached to every paragraph of a fenced code block so the layout manager can draw one box per block.

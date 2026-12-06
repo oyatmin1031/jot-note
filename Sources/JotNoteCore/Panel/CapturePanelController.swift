@@ -89,6 +89,7 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         super.init()
 
         panel.delegate = self
+        applyEditorFonts(preferences.editorFonts)
         applyTheme(preferences.theme)
         applyPinnedState()
         wireCallbacks()
@@ -178,6 +179,10 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
 
     public func applyTheme(_ theme: AppTheme) {
         panel.applyTheme(theme)
+    }
+
+    public func applyEditorFonts(_ fonts: EditorFontSelection) {
+        editorView.applyEditorFonts(fonts)
     }
 
     public func togglePinned() {

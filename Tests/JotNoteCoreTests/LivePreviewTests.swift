@@ -80,11 +80,11 @@ struct LivePreviewTests {
         let strikeStyle = storage.attribute(.strikethroughStyle, at: strikeText.location, effectiveRange: nil) as? Int
         #expect(strikeStyle == NSUnderlineStyle.single.rawValue)
 
-        // `code` -> "code" has fixed-pitch monospace font and background tint
+        // `code` -> "code" has fixed-pitch monospace font and a (layout-manager drawn) rounded background
         let codeText = ns.range(of: "code")
         let codeFont = try #require(storage.attribute(.font, at: codeText.location, effectiveRange: nil) as? NSFont)
         #expect(codeFont.isFixedPitch)
-        #expect(storage.attribute(.backgroundColor, at: codeText.location, effectiveRange: nil) != nil)
+        #expect(storage.attribute(.jotInlineCode, at: codeText.location, effectiveRange: nil) as? Bool == true)
 
         // snake_case_var -> underscores inside identifiers are NOT italic
         let snakeRange = ns.range(of: "case")

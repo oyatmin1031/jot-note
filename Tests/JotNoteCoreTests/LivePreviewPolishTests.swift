@@ -76,4 +76,53 @@ struct LivePreviewPolishTests {
         #expect(storage.attribute(.foregroundColor, at: ns.range(of: "b").location, effectiveRange: nil) as? NSColor == palette.bold)
         #expect(storage.attribute(.foregroundColor, at: ns.range(of: "i").location, effectiveRange: nil) as? NSColor == palette.italic)
     }
+
+    @Test("Nested list lines carry indent guides at each ancestor's bullet, including the active line")
+    func indentGuides() throws {
+        let editor = NoteEditorView(frame: NSRect(x: 0, y: 0, width: 500, height: 350))
+        let text = "- a\n  - b\n    - c\ncaret"
+        editor.string = text
+        let ns = text as NSString
+        let storage = try #require(editor.textStorage)
+        editor.setSelectedRange(NSRange(location: ns.length, length: 0))
+
+        let top = LivePreviewStyler.listIndent(columns: 0) + LivePreviewStyler.listMarkerCenterOffset
+        let mid = LivePreviewStyler.listIndent(columns: 2) + LivePreviewStyler.listMarkerCenterOffset
+        #expect(storage.attribute(.jotIndentGuides, at: 0, effectiveRange: nil) == nil)
+        let cGuides = try #require(storage.attribute(.jotIndentGuides, at: ns.range(of: "c").location, effectiveRange: nil) as? JotIndentGuides)
+        #expect(cGuides.renderedOffsets == [top, mid])
+
+        // Caret on the "c" line: raw text, same guides, and leading whitespace is not hidden.
+        editor.setSelectedRange(NSRange(location: ns.range(of: "c").location, length: 0))
+        let activeGuides = try #require(storage.attribute(.jotIndentGuides, at: ns.range(of: "c").location, effectiveRange: nil) as? JotIndentGuides)
+        #expect(activeGuides.renderedOffsets == [top, mid])
+        let cLineStart = ns.range(of: "    - c").location
+        #expect(storage.attribute(.jotSyntaxHidden, at: cLineStart, effectiveRange: nil) == nil)
+    }
+
+    @Test("Editor font selection applies to body and code text")
+    func editorFontSelection() throws {
+        let editor = NoteEditorView(frame: NSRect(x: 0, y: 0, width: 500, height: 350))
+        defer { editor.applyEditorFonts(.system) }
+        editor.applyEditorFonts(EditorFontSelection(bodyFamily: "Georgia", codeFamily: "Menlo"))
+        let text = "body `mono`\ncaret"
+        editor.string = text
+        editor.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+        let storage = try #require(editor.textStorage)
+        let bodyFont = storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+        let codeFont = storage.attribute(.font, at: (text as NSString).range(of: "mono").location, effectiveRange: nil) as? NSFont
+        #expect(bodyFont?.familyName == "Georgia")
+        #expect(codeFont?.familyName == "Menlo")
+    }
+
+    @Test("Font preferences persist through the in-memory store and settings model setters")
+    func fontPreferencesRoundTrip() {
+        let defaults = UserDefaults(suiteName: "jotnote.tests.fonts.\(UUID().uuidString)")!
+        let store = UserDefaultsPreferencesStore(defaults: defaults)
+        #expect(store.editorFonts == .system)
+        store.editorFonts = EditorFontSelection(bodyFamily: "Georgia", codeFamily: nil)
+        #expect(store.editorFonts == EditorFontSelection(bodyFamily: "Georgia", codeFamily: nil))
+        store.editorFonts = .system
+        #expect(store.editorFonts == .system)
+    }
 }

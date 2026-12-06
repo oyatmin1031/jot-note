@@ -624,7 +624,7 @@ open class NoteEditorView: NSTextView {
             PreferencesDefaults.minEditorFontSize,
             min(PreferencesDefaults.maxEditorFontSize, size)
         )
-        let newFont = NSFont.systemFont(ofSize: clamped)
+        let newFont = EditorFonts.body(size: clamped)
         font = newFont
         livePreviewController.baseFontSize = clamped
 
@@ -639,6 +639,13 @@ open class NoteEditorView: NSTextView {
         attributes[.font] = newFont
         attributes[.foregroundColor] = currentTheme.palette.text
         typingAttributes = attributes
+    }
+
+    /// Switches body/code font families and restyles without mutating backing Markdown.
+    public func applyEditorFonts(_ fonts: EditorFontSelection) {
+        EditorFonts.selection = fonts
+        applyEditorFontSize(livePreviewController.baseFontSize)
+        needsDisplay = true
     }
 
     /// Applies `theme` to editor colors, caret, selection, layout manager, and live preview without mutating backing Markdown.
@@ -668,7 +675,7 @@ open class NoteEditorView: NSTextView {
         ]
 
         var attributes = typingAttributes
-        attributes[.font] = font ?? NSFont.systemFont(ofSize: livePreviewController.baseFontSize)
+        attributes[.font] = font ?? EditorFonts.body(size: livePreviewController.baseFontSize)
         attributes[.foregroundColor] = palette.text
         typingAttributes = attributes
 

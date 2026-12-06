@@ -33,7 +33,7 @@ public final class GFMTableFootnoteExtension: LivePreviewExtension {
 
         for table in tables {
             if isTableActive(table, activeRange: activeRange) {
-                let baseFont = NSFont.systemFont(ofSize: baseFontSize)
+                let baseFont = EditorFonts.body(size: baseFontSize)
                 textStorage.setAttributes(
                     [
                         .font: baseFont,
@@ -238,7 +238,7 @@ public final class GFMTableFootnoteExtension: LivePreviewExtension {
         LivePreviewStyler.hideSyntax(in: def.openBracketRange, of: textStorage)
         LivePreviewStyler.hideSyntax(in: def.closeBracketRange, of: textStorage)
 
-        let labelFont = NSFont.systemFont(ofSize: max(10, (baseFontSize * 0.85).rounded()), weight: .semibold)
+        let labelFont = EditorFonts.body(size: max(10, (baseFontSize * 0.85).rounded()), weight: .semibold)
         let palette = theme.palette
         textStorage.addAttributes(
             [
@@ -264,10 +264,10 @@ public final class GFMTableFootnoteExtension: LivePreviewExtension {
             if let existingFont = attrs[.font] as? NSFont {
                 let scaledFont: NSFont
                 if existingFont.isFixedPitch {
-                    scaledFont = NSFont.monospacedSystemFont(ofSize: max(10, (footnoteSize * 0.93).rounded()), weight: .regular)
+                    scaledFont = EditorFonts.code(size: max(10, (footnoteSize * 0.93).rounded()), weight: .regular)
                 } else {
                     let traits = NSFontManager.shared.traits(of: existingFont)
-                    var converted = NSFont.systemFont(ofSize: footnoteSize)
+                    var converted = EditorFonts.body(size: footnoteSize)
                     if traits.contains(.boldFontMask) {
                         converted = NSFontManager.shared.convert(converted, toHaveTrait: .boldFontMask)
                     }
@@ -293,7 +293,7 @@ public final class GFMTableFootnoteExtension: LivePreviewExtension {
         LivePreviewStyler.hideSyntax(in: ref.closeMarkerRange, of: textStorage)
 
         let supSize = max(9, (baseFontSize * 0.72).rounded())
-        let supFont = NSFont.systemFont(ofSize: supSize, weight: .semibold)
+        let supFont = EditorFonts.body(size: supSize, weight: .semibold)
         let baselineOffset = (baseFontSize * 0.34).rounded()
         let metadata = JotFootnoteReferenceMetadata(
             id: ref.id,

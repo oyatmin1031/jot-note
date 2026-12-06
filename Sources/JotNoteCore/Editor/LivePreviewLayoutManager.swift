@@ -161,6 +161,7 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
             let charRange = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
             if charRange.length > 0 {
                 drawCodeBlockBoxes(in: storage, charRange: charRange, origin: origin)
+                drawInlineCodeBackgrounds(in: storage, charRange: charRange, origin: origin)
             }
         }
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
@@ -170,6 +171,7 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
         guard charRange.length > 0 else { return }
 
         drawBlockquoteBars(in: storage, charRange: charRange, origin: origin)
+        drawIndentGuides(in: storage, charRange: charRange, origin: origin)
         drawHorizontalRules(in: storage, charRange: charRange, origin: origin)
     }
 
@@ -249,6 +251,52 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
                 y: origin.y + fenceLine.minY + (fenceLine.height - size.height) / 2 + 1
             )
             label.draw(at: point, withAttributes: attributes)
+        }
+    }
+
+    private func drawInlineCodeBackgrounds(in storage: NSTextStorage, charRange: NSRange, origin: NSPoint) {
+        let pad = LivePreviewStyler.inlineCodeHorizontalPadding
+        theme.palette.inlineCodeBackground.setFill()
+        storage.enumerateAttribute(.jotInlineCode, in: charRange, options: []) { value, subrange, _ in
+            guard (value as? Bool) == true,
+                  let container = self.textContainer(forGlyphAt: self.glyphIndexForCharacter(at: subrange.location), effectiveRange: nil) else {
+                return
+            }
+            let glyphs = self.glyphRange(forCharacterRange: subrange, actualCharacterRange: nil)
+            // One rect per wrapped line; the trailing kern on the last glyph already supplies right padding.
+            self.enumerateEnclosingRects(
+                forGlyphRange: glyphs,
+                withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                in: container
+            ) { rect, _ in
+                let font = storage.attribute(.font, at: subrange.location, effectiveRange: nil) as? NSFont
+                let textHeight = font.map { $0.ascender - $0.descender } ?? rect.height
+                let height = min(rect.height, textHeight + 3)
+                let box = NSRect(
+                    x: rect.minX - pad,
+                    y: rect.midY - height / 2,
+                    width: rect.width + pad,
+                    height: height
+                ).offsetBy(dx: origin.x, dy: origin.y)
+                NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4).fill()
+            }
+        }
+    }
+
+    private func drawIndentGuides(in storage: NSTextStorage, charRange: NSRange, origin: NSPoint) {
+        theme.palette.separator.setFill()
+        storage.enumerateAttribute(.jotIndentGuides, in: charRange, options: []) { value, subrange, _ in
+            guard let guides = value as? JotIndentGuides else { return }
+            let glyphs = self.glyphRange(forCharacterRange: subrange, actualCharacterRange: nil)
+            guard glyphs.length > 0 else { return }
+
+            self.enumerateLineFragments(forGlyphRange: glyphs) { lineRect, _, container, _, _ in
+                let padding = container.lineFragmentPadding
+                for offset in guides.renderedOffsets {
+                    let x = lineRect.minX + padding + offset
+                    NSRect(x: (origin.x + x).rounded() - 0.5, y: origin.y + lineRect.minY, width: 1, height: lineRect.height).fill()
+                }
+            }
         }
     }
 

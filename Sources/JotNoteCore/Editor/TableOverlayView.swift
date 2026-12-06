@@ -61,8 +61,8 @@ public final class TableOverlayView: NSView {
     ) -> LayoutMetrics {
         let colCount = max(1, table.columns.count)
         let effectiveWidth = max(CGFloat(colCount) * 48, availableWidth)
-        let headerFont = NSFont.systemFont(ofSize: baseFontSize, weight: .semibold)
-        let bodyFont = NSFont.systemFont(ofSize: baseFontSize, weight: .regular)
+        let headerFont = EditorFonts.body(size: baseFontSize, weight: .semibold)
+        let bodyFont = EditorFonts.body(size: baseFontSize, weight: .regular)
 
         var naturalWidths = Array(repeating: CGFloat(48), count: colCount)
         for col in 0..<colCount {
@@ -192,8 +192,8 @@ public final class TableOverlayView: NSView {
         }
 
         // Draw header cells and body cells
-        let headerFont = NSFont.systemFont(ofSize: baseFontSize, weight: .semibold)
-        let bodyFont = NSFont.systemFont(ofSize: baseFontSize, weight: .regular)
+        let headerFont = EditorFonts.body(size: baseFontSize, weight: .semibold)
+        let bodyFont = EditorFonts.body(size: baseFontSize, weight: .regular)
 
         for col in 0..<table.columns.count where col < table.headerCells.count {
             let rect = metrics.cellRect(row: 0, column: col)
@@ -327,7 +327,7 @@ public final class TableOverlayView: NSView {
             case .strikethrough:
                 mutable.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: span.contentRange)
             case .inlineCode:
-                let mono = NSFont.monospacedSystemFont(ofSize: max(10, (font.pointSize * 0.93).rounded()), weight: .regular)
+                let mono = EditorFonts.code(size: max(10, (font.pointSize * 0.93).rounded()), weight: .regular)
                 mutable.addAttributes([
                     .font: mono,
                     .foregroundColor: palette.inlineCodeText,

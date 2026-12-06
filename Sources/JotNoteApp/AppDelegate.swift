@@ -73,6 +73,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsModel.onThemeChanged = { [weak self] theme in
             self?.panelController.applyTheme(theme)
         }
+        settingsModel.onEditorFontsChanged = { [weak self] fonts in
+            self?.panelController.applyEditorFonts(fonts)
+        }
     }
 
     private func setupStatusItem() {

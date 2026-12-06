@@ -29,7 +29,7 @@ public final class LivePreviewStyler {
         // Inline spans and links reveal their syntax only when the caret/selection touches the span itself
         // (Obsidian-style); block markers (headings, lists, quotes) still reveal per active line.
         let caretRange = selectionRange ?? activeRange
-        let baseFont = NSFont.systemFont(ofSize: baseFontSize)
+        let baseFont = EditorFonts.body(size: baseFontSize)
         let defaultParagraphStyle = NSParagraphStyle.default
 
         textStorage.beginEditing()
@@ -54,9 +54,14 @@ public final class LivePreviewStyler {
             applyBlockquote(quote, to: textStorage, palette: palette)
         }
 
-        for item in note.listItems where !Self.isRangeActive(item.lineRange, activeRange: activeRange) {
-            applyListItem(item, to: textStorage, palette: palette)
+        for item in note.listItems {
+            if Self.isRangeActive(item.lineRange, activeRange: activeRange) {
+                alignActiveListItem(item, to: textStorage)
+            } else {
+                applyListItem(item, to: textStorage, palette: palette)
+            }
         }
+        applyIndentGuides(note.listItems, activeRange: activeRange, to: textStorage)
 
         for span in note.inlineSpans where !Self.isRangeActive(span.fullRange, activeRange: caretRange) {
             applyInlineSpan(span, to: textStorage, palette: palette)
@@ -104,7 +109,7 @@ public final class LivePreviewStyler {
         Self.hideSyntax(in: heading.markerRange, of: textStorage)
 
         let spec = Self.headingScales[heading.level] ?? (1.0, .semibold)
-        let headingFont = NSFont.systemFont(ofSize: (baseFontSize * spec.scale).rounded(), weight: spec.weight)
+        let headingFont = EditorFonts.body(size: (baseFontSize * spec.scale).rounded(), weight: spec.weight)
         let contentColor = palette.headingColor(level: heading.level)
 
         if heading.contentRange.length > 0 {
@@ -124,7 +129,7 @@ public final class LivePreviewStyler {
     public static let collapsedFenceLineHeight: CGFloat = 6
 
     public static func codeBlockLabelFont(baseFontSize: CGFloat) -> NSFont {
-        NSFont.monospacedSystemFont(ofSize: max(9, (baseFontSize * 0.72).rounded()), weight: .medium)
+        EditorFonts.code(size: max(9, (baseFontSize * 0.72).rounded()), weight: .medium)
     }
 
     private func applyFencedCodeBlock(
@@ -135,7 +140,7 @@ public final class LivePreviewStyler {
         palette: ThemePalette
     ) {
         let monoSize = max(10, (baseFontSize * 0.93).rounded())
-        let monoFont = NSFont.monospacedSystemFont(ofSize: monoSize, weight: .regular)
+        let monoFont = EditorFonts.code(size: monoSize, weight: .regular)
         let nsText = textStorage.string as NSString
         let paragraphSpan = nsText.lineRange(for: block.fullRange)
         let language = block.language.flatMap { $0.isEmpty ? nil : $0 }
@@ -249,9 +254,11 @@ public final class LivePreviewStyler {
         to textStorage: NSTextStorage,
         palette: ThemePalette
     ) {
-        let baseIndent = CGFloat(item.indentColumns) * 8 + 4
+        let baseIndent = Self.listIndent(columns: item.indentColumns)
         let style = NSMutableParagraphStyle()
         style.firstLineHeadIndent = baseIndent
+        // Indent comes from the paragraph style; collapse the raw leading whitespace so it doesn't add on top.
+        Self.hideSyntax(in: NSRange(location: item.lineRange.location, length: item.markerRange.location - item.lineRange.location), of: textStorage)
         switch item.kind {
         case .unordered: style.headIndent = baseIndent + Self.bulletContentOffset
         case .checkbox: style.headIndent = baseIndent + Self.checkboxContentOffset
@@ -296,7 +303,7 @@ public final class LivePreviewStyler {
         let separatorStart = NSMaxRange(item.glyphRange)
         if separatorStart < NSMaxRange(item.markerRange), separatorStart < textStorage.length {
             let font = (textStorage.attribute(.font, at: separatorStart, effectiveRange: nil) as? NSFont)
-                ?? NSFont.systemFont(ofSize: PreferencesDefaults.editorFontSize)
+                ?? EditorFonts.body(size: PreferencesDefaults.editorFontSize)
             let separator = (textStorage.string as NSString).substring(with: NSRange(location: separatorStart, length: 1))
             separatorWidth = (separator as NSString).size(withAttributes: [.font: font]).width
         }
@@ -348,6 +355,12 @@ public final class LivePreviewStyler {
             textStorage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: span.contentRange)
         case .inlineCode:
             applyInlineCodeStyle(in: span.contentRange, of: textStorage, palette: palette)
+            // Hidden backticks collapse to ~0 width; kern to leave room for the rounded background's padding.
+            let pad = Self.inlineCodeHorizontalPadding
+            if span.openMarkerRange.length > 0 {
+                textStorage.addAttribute(.kern, value: pad, range: NSRange(location: NSMaxRange(span.openMarkerRange) - 1, length: 1))
+            }
+            textStorage.addAttribute(.kern, value: pad, range: NSRange(location: NSMaxRange(span.contentRange) - 1, length: 1))
         }
     }
 
@@ -367,16 +380,79 @@ public final class LivePreviewStyler {
         }
     }
 
+    /// Horizontal padding inside the rounded inline-code background drawn by `LivePreviewLayoutManager`.
+    public static let inlineCodeHorizontalPadding: CGFloat = 3
+
+    /// Marks nested list lines with the positions of their ancestors' markers so the layout manager can draw guides.
+    /// Inactive lines use rendered indents; the active (raw) line anchors guides to its leading whitespace characters.
+    private func applyIndentGuides(
+        _ items: [ParsedMarkdownNote.ListItem],
+        activeRange: NSRange,
+        to textStorage: NSTextStorage
+    ) {
+        let nsText = textStorage.string as NSString
+        var stack: [Int] = []
+        var previousEnd: Int?
+
+        for item in items {
+            if let previousEnd, previousEnd <= item.lineRange.location {
+                let gap = nsText.substring(with: NSRange(location: previousEnd, length: item.lineRange.location - previousEnd))
+                if !gap.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    stack.removeAll()
+                }
+            }
+            previousEnd = NSMaxRange(item.lineRange)
+
+            while let last = stack.last, last >= item.indentColumns { stack.removeLast() }
+            let ancestors = stack
+            stack.append(item.indentColumns)
+            guard !ancestors.isEmpty, item.lineRange.length > 0 else { continue }
+
+            let guides = JotIndentGuides(
+                renderedOffsets: ancestors.map { Self.listIndent(columns: $0) + Self.listMarkerCenterOffset }
+            )
+            textStorage.addAttribute(.jotIndentGuides, value: guides, range: item.lineRange)
+        }
+    }
+
+    /// Rendered paragraph indent for a list item with `columns` of leading whitespace.
+    public static func listIndent(columns: Int) -> CGFloat {
+        CGFloat(columns) * 8 + 4
+    }
+
+    /// Keeps the raw (active) list line where its rendered form sits: shifts it so the `-` / number lands
+    /// on the drawn bullet position, so indent guides line up and the line doesn't jump when the caret enters.
+    private func alignActiveListItem(_ item: ParsedMarkdownNote.ListItem, to textStorage: NSTextStorage) {
+        let baseIndent = Self.listIndent(columns: item.indentColumns)
+        let leading = NSRange(location: item.lineRange.location, length: item.markerRange.location - item.lineRange.location)
+        var leadingWidth: CGFloat = 0
+        if leading.length > 0 {
+            leadingWidth = textStorage.attributedSubstring(from: leading).size().width
+        }
+        let markerTarget: CGFloat
+        switch item.kind {
+        case .unordered, .checkbox: markerTarget = baseIndent + 5
+        case .ordered: markerTarget = baseIndent
+        }
+        let style = NSMutableParagraphStyle()
+        style.firstLineHeadIndent = max(0, markerTarget - leadingWidth)
+        style.headIndent = baseIndent + Self.bulletContentOffset
+        textStorage.addAttribute(.paragraphStyle, value: style, range: item.lineRange)
+    }
+
+    /// Horizontal center of a drawn bullet / checkbox, measured from the list item's indent.
+    public static let listMarkerCenterOffset: CGFloat = 7.5
+
     private func applyInlineCodeStyle(in range: NSRange, of textStorage: NSTextStorage, palette: ThemePalette) {
         textStorage.enumerateAttribute(.font, in: range, options: []) { value, subrange, _ in
             let currentSize = (value as? NSFont)?.pointSize ?? PreferencesDefaults.editorFontSize
             let monoSize = max(10, (currentSize * 0.93).rounded())
-            let monoFont = NSFont.monospacedSystemFont(ofSize: monoSize, weight: .regular)
+            let monoFont = EditorFonts.code(size: monoSize, weight: .regular)
             textStorage.addAttributes(
                 [
                     .font: monoFont,
                     .foregroundColor: palette.inlineCodeText,
-                    .backgroundColor: palette.inlineCodeBackground,
+                    .jotInlineCode: true,
                     .jotCodeBackground: true
                 ],
                 range: subrange

@@ -9,11 +9,13 @@ public final class SettingsModel: ObservableObject {
     @Published public private(set) var globalShortcut: ShortcutSpec
     @Published public private(set) var isLaunchAtLoginEnabled: Bool
     @Published public private(set) var theme: AppTheme
+    @Published public private(set) var editorFonts: EditorFontSelection
     @Published public private(set) var errorMessage: String?
 
     public var onGlobalShortcutChanged: ((ShortcutSpec) -> Void)?
     public var onLaunchAtLoginChanged: ((Bool) -> Void)?
     public var onThemeChanged: ((AppTheme) -> Void)?
+    public var onEditorFontsChanged: ((EditorFontSelection) -> Void)?
 
     private let preferences: PreferencesStore
     private let folderManager: NoteFolderManager
@@ -44,6 +46,7 @@ public final class SettingsModel: ObservableObject {
         self.globalShortcut = preferences.globalShortcut
         self.isLaunchAtLoginEnabled = launchAtLoginService.isEnabled
         self.theme = preferences.theme
+        self.editorFonts = preferences.editorFonts
     }
 
     /// Synchronizes published values with the underlying stores.
@@ -52,6 +55,7 @@ public final class SettingsModel: ObservableObject {
         globalShortcut = preferences.globalShortcut
         isLaunchAtLoginEnabled = launchAtLoginService.isEnabled
         theme = preferences.theme
+        editorFonts = preferences.editorFonts
         errorMessage = nil
     }
 
@@ -128,6 +132,27 @@ public final class SettingsModel: ObservableObject {
         theme = newTheme
         errorMessage = nil
         onThemeChanged?(newTheme)
+    }
+
+    /// Updates and persists the editor body font family (`nil` = system font).
+    public func setBodyFontFamily(_ family: String?) {
+        var fonts = editorFonts
+        fonts.bodyFamily = family
+        applyEditorFonts(fonts)
+    }
+
+    /// Updates and persists the editor code font family (`nil` = system monospaced font).
+    public func setCodeFontFamily(_ family: String?) {
+        var fonts = editorFonts
+        fonts.codeFamily = family
+        applyEditorFonts(fonts)
+    }
+
+    private func applyEditorFonts(_ fonts: EditorFontSelection) {
+        preferences.editorFonts = fonts
+        editorFonts = fonts
+        errorMessage = nil
+        onEditorFontsChanged?(fonts)
     }
 
     private static func defaultFolderPicker(initialDirectory: URL) -> URL? {

@@ -10,6 +10,7 @@ public protocol PreferencesStore: AnyObject {
     var editorFontSize: CGFloat { get set }
     var isPinned: Bool { get set }
     var theme: AppTheme { get set }
+    var editorFonts: EditorFontSelection { get set }
 }
 
 public enum PreferencesDefaults {
@@ -28,6 +29,7 @@ public final class InMemoryPreferencesStore: PreferencesStore {
     public var editorFontSize: CGFloat
     public var isPinned: Bool
     public var theme: AppTheme
+    public var editorFonts: EditorFontSelection
 
     public init(
         globalShortcut: ShortcutSpec = .defaultCaptureShortcut,
@@ -36,7 +38,8 @@ public final class InMemoryPreferencesStore: PreferencesStore {
         capturePanelFrame: CGRect? = nil,
         editorFontSize: CGFloat = PreferencesDefaults.editorFontSize,
         isPinned: Bool = false,
-        theme: AppTheme = .system
+        theme: AppTheme = .system,
+        editorFonts: EditorFontSelection = .system
     ) {
         self.globalShortcut = globalShortcut
         self.noteFolderPath = noteFolderPath
@@ -45,6 +48,7 @@ public final class InMemoryPreferencesStore: PreferencesStore {
         self.editorFontSize = editorFontSize
         self.isPinned = isPinned
         self.theme = theme
+        self.editorFonts = editorFonts
     }
 }
 
@@ -59,6 +63,8 @@ public final class UserDefaultsPreferencesStore: PreferencesStore {
         static let editorFontSize = "jotnote.editorFontSize"
         static let isPinned = "jotnote.isPinned"
         static let theme = "jotnote.theme"
+        static let editorBodyFontFamily = "jotnote.editorFont.bodyFamily"
+        static let editorCodeFontFamily = "jotnote.editorFont.codeFamily"
     }
 
     private let defaults: UserDefaults
@@ -152,6 +158,27 @@ public final class UserDefaultsPreferencesStore: PreferencesStore {
         }
         set {
             defaults.set(newValue.rawValue, forKey: Keys.theme)
+        }
+    }
+
+    public var editorFonts: EditorFontSelection {
+        get {
+            EditorFontSelection(
+                bodyFamily: defaults.string(forKey: Keys.editorBodyFontFamily),
+                codeFamily: defaults.string(forKey: Keys.editorCodeFontFamily)
+            )
+        }
+        set {
+            if let body = newValue.bodyFamily {
+                defaults.set(body, forKey: Keys.editorBodyFontFamily)
+            } else {
+                defaults.removeObject(forKey: Keys.editorBodyFontFamily)
+            }
+            if let code = newValue.codeFamily {
+                defaults.set(code, forKey: Keys.editorCodeFontFamily)
+            } else {
+                defaults.removeObject(forKey: Keys.editorCodeFontFamily)
+            }
         }
     }
 }
