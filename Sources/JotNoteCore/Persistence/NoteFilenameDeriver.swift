@@ -1,8 +1,17 @@
 import Foundation
 
-/// Derives a sanitized, cross-platform-safe `.md` filename from the first line of a Note.
+/// A Note Title taken from a Note's opening H1.
+public struct NoteHeadingTitle: Equatable {
+    /// Sanitized base filename, without `.md`.
+    public let baseName: String
+    /// UTF-16 range of the H1 line in the Note text, without its line break.
+    public let lineRange: NSRange
+}
+
+/// Turns an opening H1 or a typed Note Title into a sanitized, cross-platform-safe base filename.
 public enum NoteFilenameDeriver {
-    public static let maxBaseFilenameUTF8Bytes = 80
+    /// Leaves room for a collision number and `.md` within the 255-byte filename limit.
+    public static let maxBaseFilenameUTF8Bytes = 200
 
     private static let fallbackTimestampFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -11,22 +20,15 @@ public enum NoteFilenameDeriver {
         return formatter
     }()
 
-    /// Derives the `.md` filename (including `.md` extension) for `text`.
-    public static func deriveFilename(from text: String, fallbackDate: Date = Date()) -> String {
-        "\(deriveBaseName(from: text, fallbackDate: fallbackDate)).md"
-    }
-
-    /// Derives the sanitized base filename (without `.md` extension) for `text` from its first meaningful line.
+    /// The title given by the Note's opening H1, or `nil` if the Note does not open with a usable one.
     ///
-    /// Leading YAML frontmatter, fenced code blocks, blank lines, image-only lines and lines with no usable
-    /// characters are skipped; with no meaningful line the result is `Untitled YYYY-MM-DD HH-mm-ss`.
-    public static func deriveBaseName(from text: String, fallbackDate: Date = Date()) -> String {
-        for line in candidateTitleLines(in: text) {
-            if let name = cleanedName(fromMarkdownLine: line) {
-                return name
-            }
-        }
-        return fallbackBaseName(for: fallbackDate)
+    /// Leading YAML frontmatter, fenced code blocks, blank lines and image-only lines are skipped.
+    public static func headingTitle(in text: String) -> NoteHeadingTitle? {
+        guard let (line, range) = firstMeaningfulLine(in: text),
+              let marker = line.range(of: #"^ {0,3}#[ \t]+"#, options: .regularExpression) else { return nil }
+        let heading = stripInlineMarkdown(from: String(line[marker.upperBound...]))
+        return finalizeName(sanitizeUnsafeCharacters(in: heading))
+            .map { NoteHeadingTitle(baseName: $0, lineRange: range) }
     }
 
     /// Sanitizes a user-typed Note Title into a safe base filename, or `nil` if nothing usable remains.
@@ -35,14 +37,9 @@ public enum NoteFilenameDeriver {
         return finalizeName(sanitizeUnsafeCharacters(in: withoutExtension))
     }
 
-    private static func cleanedName(fromMarkdownLine line: String) -> String? {
-        let strippedPrefixes = stripMarkdownPrefixes(from: line)
-        let strippedInline = stripInlineMarkdown(from: strippedPrefixes)
-        return finalizeName(sanitizeUnsafeCharacters(in: strippedInline))
-    }
-
     private static func finalizeName(_ sanitized: String) -> String? {
-        let collapsed = normalizeWhitespace(sanitized)
+        // Filenames read from disk can hold decomposed Hangul, which takes 2-3 times the bytes.
+        let collapsed = normalizeWhitespace(sanitized.precomposedStringWithCanonicalMapping)
         let withoutLeadingDots = stripLeadingDotsAndWhitespace(from: collapsed)
         guard hasValidFilenameContent(withoutLeadingDots) else { return nil }
         let truncated = truncateUTF8ScalarSafe(withoutLeadingDots, maxBytes: maxBaseFilenameUTF8Bytes)
@@ -50,18 +47,16 @@ public enum NoteFilenameDeriver {
         return hasValidFilenameContent(truncated) ? truncated : nil
     }
 
-    /// Lines eligible to become the title, in order: frontmatter and fenced code blocks are excluded entirely.
-    private static func candidateTitleLines(in text: String) -> [String] {
+    private static func firstMeaningfulLine(in text: String) -> (line: String, range: NSRange)? {
         let lines = text.components(separatedBy: .newlines)
         var index = 0
-        var result: [String] = []
 
         if let first = lines.first, first.trimmingCharacters(in: .whitespaces) == "---" {
             guard let close = lines.indices.dropFirst().first(where: {
                 let trimmed = lines[$0].trimmingCharacters(in: .whitespaces)
                 return trimmed == "---" || trimmed == "..."
             }) else {
-                return [] // Unclosed frontmatter: nothing after it is a title yet.
+                return nil // Unclosed frontmatter: nothing after it is a title yet.
             }
             index = close + 1
         }
@@ -73,15 +68,14 @@ public enum NoteFilenameDeriver {
                 while index < lines.count, !lines[index].trimmingCharacters(in: .whitespaces).hasPrefix(fence) {
                     index += 1
                 }
-                index += 1
-                continue
-            }
-            if !trimmed.isEmpty, !isImageOnly(trimmed) {
-                result.append(lines[index])
+            } else if !trimmed.isEmpty, !isImageOnly(trimmed) {
+                // Every newline character is one UTF-16 unit.
+                let location = lines[..<index].reduce(0) { $0 + $1.utf16.count + 1 }
+                return (lines[index], NSRange(location: location, length: lines[index].utf16.count))
             }
             index += 1
         }
-        return result
+        return nil
     }
 
     private static func fenceMarker(in trimmedLine: String) -> String? {
@@ -100,29 +94,12 @@ public enum NoteFilenameDeriver {
         "Untitled \(fallbackTimestampFormatter.string(from: date))"
     }
 
-    private static func stripMarkdownPrefixes(from line: String) -> String {
-        var current = line.trimmingCharacters(in: .whitespaces)
-        let prefixPatterns = [
-            #"^>+[ \t]*"#,
-            #"^#{1,6}(?:[ \t]+|$)"#,
-            #"^(?:[-*+]|\d+[.)])[ \t]+\[[ xX]\](?:[ \t]+|$)"#,
-            #"^[-*+][ \t]+"#,
-            #"^\d+[.)][ \t]+"#
-        ]
-
-        var didStrip = true
-        while didStrip {
-            didStrip = false
-            current = current.trimmingCharacters(in: .whitespaces)
-            for pattern in prefixPatterns {
-                if let range = current.range(of: pattern, options: .regularExpression) {
-                    current.removeSubrange(range)
-                    didStrip = true
-                    break
-                }
-            }
-        }
-        return current
+    /// Whether `baseName` is a fallback name (possibly numbered), meaning the Note has no title yet.
+    public static func isFallbackBaseName(_ baseName: String) -> Bool {
+        baseName.range(
+            of: #"^Untitled \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}( \d+)?$"#,
+            options: .regularExpression
+        ) != nil
     }
 
     private static func stripInlineMarkdown(from line: String) -> String {

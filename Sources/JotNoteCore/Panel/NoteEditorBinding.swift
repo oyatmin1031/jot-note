@@ -25,6 +25,9 @@ public final class NoteEditorBinding {
         editorView.onIMECompositionDidEnd = { [weak self] in
             self?.noteController?.imeCompositionDidEnd()
         }
+        editorView.onSelectionChanged = { [weak self] in
+            self?.noteController?.caretDidMove()
+        }
         headerView.onTitleCommitted = { [weak self] title in
             guard let self else { return }
             self.editorView.commitMarkedTextIfNeeded()
@@ -46,6 +49,10 @@ public final class NoteEditorBinding {
             controller.isComposingIME = { [weak self] in
                 previousIMECheck() || (self?.editorView.hasMarkedText() ?? false)
             }
+        }
+        controller.isCaretInRange = { [weak self] range in
+            guard let selection = self?.editorView.selectedRange() else { return false }
+            return selection.location <= NSMaxRange(range) && NSMaxRange(selection) >= range.location
         }
         controller.onStateDidChange = { [weak self] state in
             self?.applyState(state)

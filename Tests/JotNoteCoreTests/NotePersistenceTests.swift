@@ -325,9 +325,9 @@ struct NotePersistenceTests {
         #expect(scheduler.hasPendingAction)
 
         scheduler.firePending()
-        let savedURL = try #require(activeNote.noteURL)
+        #expect(activeNote.noteURL != nil)
         #expect(panelController.headerView.statusLabel.stringValue == "Saved")
-        #expect(panelController.headerView.displayedTitle == savedURL.deletingPathExtension().lastPathComponent)
+        #expect(panelController.headerView.displayedTitle == "Meeting Notes")
 
         // Edit again and hide panel -> flushes immediately and keeps text loaded on reopen.
         panelController.editorView.string = "# Meeting Notes\n- action item"
@@ -335,6 +335,8 @@ struct NotePersistenceTests {
         #expect(panelController.headerView.statusLabel.stringValue == "Saving…")
 
         panelController.hide(restorePreviousApp: false)
+        let savedURL = try #require(activeNote.noteURL)
+        #expect(savedURL.lastPathComponent == "Meeting Notes.md")
         #expect(panelController.headerView.statusLabel.stringValue == "Saved")
         #expect(try String(contentsOf: savedURL, encoding: .utf8) == "# Meeting Notes\n- action item")
 

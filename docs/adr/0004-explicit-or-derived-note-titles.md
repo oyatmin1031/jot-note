@@ -1,5 +1,7 @@
 # Explicit or derived Note Titles, with the mode stored in app preferences
 
+> Derived titles are superseded by [ADR 0005](0005-take-note-title-from-h1-once.md).
+
 A Note Title (the filename) is either explicit or derived. The header title of the Capture Panel and of each Note Window is an editable field: typing a title (committed on `Enter` or focus loss) makes it explicit and fixed; leaving or clearing it makes the title derived from the Note's first meaningful line (frontmatter, code fences and image-only lines are skipped), shown as a placeholder. Existing files opened from the Note Folder start explicit, so Jot Note never renames a file the user named elsewhere. Explicit titles use the same sanitization and collision numbering as derived ones.
 
 Which mode an open Note is in is remembered in Jot Note's preferences alongside the Active Note path and the restorable Note Windows, not inside the Markdown file and not inferred.

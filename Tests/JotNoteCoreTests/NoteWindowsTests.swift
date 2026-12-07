@@ -83,18 +83,16 @@ struct NoteWindowsTests {
         init(_ value: T) { self.value = value }
     }
 
-    // MARK: Derived titles
+    // MARK: H1 titles
 
-    @Test("Derived titles skip frontmatter, code fences, blank and image-only lines")
-    func derivedTitleSkipsNonTitleLines() {
-        let date = Date(timeIntervalSince1970: 0)
-        #expect(NoteFilenameDeriver.deriveBaseName(from: "---\ntags: [a]\n---\n# Real Title\nbody", fallbackDate: date) == "Real Title")
-        #expect(NoteFilenameDeriver.deriveBaseName(from: "```swift\nlet x = 1\n```\nAfter code", fallbackDate: date) == "After code")
-        #expect(NoteFilenameDeriver.deriveBaseName(from: "![](assets/a.png)\n\nCaption line", fallbackDate: date) == "Caption line")
-        #expect(NoteFilenameDeriver.deriveBaseName(from: "\n\n  \nThird", fallbackDate: date) == "Third")
-        let fallback = NoteFilenameDeriver.fallbackBaseName(for: date)
-        #expect(NoteFilenameDeriver.deriveBaseName(from: "---\ntitle: unfinished", fallbackDate: date) == fallback)
-        #expect(NoteFilenameDeriver.deriveBaseName(from: "```\nonly code", fallbackDate: date) == fallback)
+    @Test("H1 titles skip frontmatter, code fences, blank and image-only lines")
+    func headingTitleSkipsNonTitleLines() {
+        func title(_ text: String) -> String? { NoteFilenameDeriver.headingTitle(in: text)?.baseName }
+        #expect(title("---\ntags: [a]\n---\n# Real Title\nbody") == "Real Title")
+        #expect(title("```swift\n# not this\n```\n# After code") == "After code")
+        #expect(title("![](assets/a.png)\n\n# Caption line") == "Caption line")
+        #expect(title("---\ntitle: unfinished\n# No") == nil)
+        #expect(title("```\n# only code") == nil)
     }
 
     @Test("Typed titles are sanitized like derived ones")
@@ -107,7 +105,7 @@ struct NoteWindowsTests {
 
     // MARK: Explicit titles
 
-    @Test("Explicit title renames now, stops first-line renames, and clearing returns to derived")
+    @Test("Explicit title renames now and ignores H1 edits; clearing takes the H1, or keeps the name without one")
     func explicitTitleLifecycle() throws {
         let fx = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fx.root) }
@@ -130,9 +128,14 @@ struct NoteWindowsTests {
         #expect(try fx.files() == ["Project Plan.md"])
 
         controller.setTitle("")
-        #expect(!controller.isTitleExplicit)
+        #expect(controller.isTitleExplicit)
         #expect(try fx.files() == ["Changed heading.md"])
-        #expect(fx.preferences.isActiveNoteTitleExplicit == false)
+
+        controller.editorTextDidChange("no heading")
+        controller.flush()
+        controller.setTitle("")
+        #expect(try fx.files() == ["Changed heading.md"])
+        #expect(controller.currentState.titleBaseName == "Changed heading")
     }
 
     @Test("Explicit title set before typing names the file created on first input; collisions get numbered")
@@ -150,7 +153,37 @@ struct NoteWindowsTests {
         #expect(controller.currentState.titleBaseName == "Ideas 2")
     }
 
-    @Test("Explicit mode survives restore and New Note resets to derived")
+    @Test("Notes with maximum-length titles save to disk, including a numbered duplicate")
+    func maximumLengthTitles() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let long = String(repeating: "가", count: 80)
+        for _ in 0..<2 {
+            let controller = fx.makeController()
+            controller.editorTextDidChange("# \(long)")
+            controller.flush()
+        }
+        let base = String(repeating: "가", count: 66)
+        #expect(try Set(fx.files()) == ["\(base).md", "\(base) 2.md"])
+    }
+
+    @Test("Decomposed Hangul titles are composed before the length limit, so they can be extended and saved")
+    func decomposedHangulTitles() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let full = String(repeating: "한", count: 60)
+        let decomposed = full.decomposedStringWithCanonicalMapping
+        #expect(NoteFilenameDeriver.sanitizeTitle(decomposed).map { Array($0.utf8) } == Array(full.utf8))
+
+        let controller = fx.makeController()
+        try controller.open(url: try fx.write("\(decomposed).md", "body"))
+        controller.setTitle(controller.currentState.titleBaseName + "기")
+        #expect(controller.saveStatus == .saved)
+        #expect(controller.currentState.titleBaseName == full + "기")
+        #expect(try fx.files() == ["\(full)기.md"])
+    }
+
+    @Test("Explicit mode survives restore and New Note resets to untitled")
     func explicitModePersists() throws {
         let fx = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fx.root) }
@@ -207,7 +240,8 @@ struct NoteWindowsTests {
 
         a.noteController.editorTextDidChange("# Alpha")
         b.noteController.editorTextDidChange("# Beta")
-        fx.autosave.firePending()
+        a.flush()
+        b.flush()
         #expect(try fx.files() == ["Alpha.md", "Beta.md"])
 
         b.noteController.editorTextDidChange("")
@@ -250,7 +284,7 @@ struct NoteWindowsTests {
         #expect(manager.windows.count == 1)
     }
 
-    @Test("Detach moves the Active Note into a Note Window, keeping its title mode, and starts a fresh Active Note")
+    @Test("Detach moves the Active Note into a Note Window, fixing its H1 title, and starts a fresh Active Note")
     func detach() throws {
         let fx = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fx.root) }
@@ -265,21 +299,24 @@ struct NoteWindowsTests {
         #expect(active.text.isEmpty)
         #expect(fx.preferences.activeNotePath == nil)
         #expect(window.noteController.noteURL?.lastPathComponent == "Growing note.md")
-        #expect(window.noteController.isTitleExplicit == false)
+        #expect(window.noteController.isTitleExplicit)
 
         window.noteController.editorTextDidChange("# Renamed heading\nmore")
         window.noteController.flush()
-        #expect(try fx.files() == ["Renamed heading.md"])
+        #expect(try fx.files() == ["Growing note.md"])
     }
 
     @Test("Restore reopens saved windows with frame, pin and title mode, skipping missing and empty records")
     func restore() throws {
         let fx = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fx.root) }
-        let kept = try fx.write("Kept.md", "kept")
+        let kept = try fx.write("Untitled 2026-12-07 10-00-00.md", "kept")
+        // Saved by a version whose titles followed the first line: it has a name, so it keeps it.
+        let legacy = try fx.write("Legacy.md", "# Other")
         let frame = CGRect(x: 100, y: 120, width: 480, height: 400)
         fx.preferences.noteWindowRecords = [
             NoteWindowRecord(notePath: kept.path, isTitleExplicit: false, frame: frame, isPinned: true),
+            NoteWindowRecord(notePath: legacy.path, isTitleExplicit: false, frame: frame, isPinned: false),
             NoteWindowRecord(notePath: fx.folder.appendingPathComponent("Gone.md").path, isTitleExplicit: true, frame: frame, isPinned: false),
             NoteWindowRecord(notePath: nil, isTitleExplicit: false, frame: frame, isPinned: false)
         ]
@@ -287,13 +324,16 @@ struct NoteWindowsTests {
         let manager = makeManager(fx)
         manager.restoreWindows()
 
-        #expect(manager.windows.count == 1)
+        #expect(manager.windows.count == 2)
         let window = try #require(manager.windows.first)
         #expect(window.noteController.noteURL == kept)
         #expect(window.isPinned)
         #expect(window.noteController.isTitleExplicit == false)
         #expect(window.window.frame.size == frame.size)
-        #expect(fx.preferences.noteWindowRecords.count == 1)
+        #expect(fx.preferences.noteWindowRecords.count == 2)
+        manager.windows.forEach { $0.flush() }
+        #expect(manager.windows.last?.noteController.isTitleExplicit == true)
+        #expect(FileManager.default.fileExists(atPath: legacy.path))
     }
 
     @Test("Folder switch closes all Note Windows after flushing; termination keeps records")
@@ -385,6 +425,25 @@ struct NoteWindowsTests {
         #expect(panelController.isPinned)
         #expect(active.text == "# Keep")
         #expect(try fx.files() == ["Keep.md"])
+    }
+
+    @Test("Clearing the header title of a Note without an H1 shows its name again")
+    func clearingTitleWithoutHeading() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let manager = makeManager(fx)
+        let controller = try #require(manager.openNote(at: try fx.write("Ref.md", "reference")))
+        defer { controller.close() }
+        let header = controller.window.headerView
+        controller.window.makeFirstResponder(header.titleField)
+        let fieldEditor = try #require(header.titleField.currentEditor() as? NSTextView)
+        fieldEditor.selectAll(nil)
+        fieldEditor.deleteBackward(nil)
+        fieldEditor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+
+        #expect(header.displayedTitle == "Ref")
+        #expect(header.titleField.stringValue == "Ref")
+        #expect(try fx.files() == ["Ref.md"])
     }
 
     // MARK: Header dragging

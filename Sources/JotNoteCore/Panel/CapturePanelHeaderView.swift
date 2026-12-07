@@ -24,7 +24,7 @@ final class NoteTitleField: NSTextField {
 }
 
 /// Thin draggable header bar displayed at the top of the Capture Panel and of each Note Window.
-/// Its title is an editable Note Title field: empty means a derived title, shown as the placeholder.
+/// Its title is an editable Note Title field: an untitled Note shows its H1 as the placeholder.
 @MainActor
 public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
     public static let preferredHeight: CGFloat = 36
@@ -35,7 +35,7 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
     public var onTogglePin: (() -> Void)?
     public var onDetach: (() -> Void)?
     public var onToggleTranslucency: (() -> Void)?
-    /// Called with the typed title when the user commits a change (`Enter` or focus loss); empty means derived.
+    /// Called with the typed title when the user commits a change (`Enter` or focus loss); empty means the opening H1.
     public var onTitleCommitted: ((String) -> Void)?
     /// Called when title editing ends by `Enter` or `Esc`, so the owner can return focus to the editor.
     public var onTitleEditingFinished: (() -> Void)?
@@ -49,6 +49,7 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
     public let pinButton: NSButton
     private var isCurrentlyTranslucent = false
     private var titleValueAtEditStart: String?
+    private var latestTitle: (baseName: String, isExplicit: Bool)?
     private var role: NoteHeaderRole = .capturePanel
     private var placeholderText = "Untitled"
     private var detachWidthConstraint: NSLayoutConstraint?
@@ -92,10 +93,17 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         }
     }
 
-    /// Shows a Note Title: explicit titles fill the field, derived ones appear as the dimmed placeholder.
-    /// Ignored while the user is editing the field.
+    /// Shows a Note Title: explicit titles fill the field, pending ones appear as the dimmed placeholder.
+    /// While the user is editing the field, it is shown once editing ends.
     public func setNoteTitle(_ baseName: String, isExplicit: Bool) {
-        if titleField.currentEditor() != nil { return }
+        latestTitle = (baseName, isExplicit)
+        if titleField.currentEditor() == nil {
+            showLatestTitle()
+        }
+    }
+
+    private func showLatestTitle() {
+        guard let (baseName, isExplicit) = latestTitle else { return }
         titleField.stringValue = isExplicit ? baseName : ""
         setPlaceholder(isExplicit ? "" : baseName)
     }
@@ -141,6 +149,8 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         if committed != start.trimmingCharacters(in: .whitespacesAndNewlines) {
             onTitleCommitted?(committed)
         }
+        // The committed title may have been changed, refused or numbered.
+        showLatestTitle()
     }
 
     public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
@@ -252,7 +262,7 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         titleField.usesSingleLineMode = true
         titleField.cell?.isScrollable = true
         titleField.lineBreakMode = .byTruncatingTail
-        titleField.toolTip = "Double-click to edit the Note Title — leave empty to use the first line"
+        titleField.toolTip = "Double-click to edit the Note Title — leave empty to use the opening H1"
         titleField.delegate = self
         titleField.translatesAutoresizingMaskIntoConstraints = false
         setPlaceholder("Untitled")

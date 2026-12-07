@@ -39,7 +39,7 @@ public struct NoteState: Equatable {
     public let text: String
     public let saveStatus: NoteSaveStatus
     public let displayTitle: String
-    /// Whether the Note Title is explicit (fixed) rather than derived from the first meaningful line.
+    /// Whether the Note Title is fixed; otherwise the Note is untitled and takes its opening H1 once.
     public let isTitleExplicit: Bool
 
     public init(
@@ -63,7 +63,7 @@ public struct NoteState: Equatable {
 }
 
 /// Owns one Note's lifecycle (the Capture Panel's Active Note, or a Note Window's Note): restoration,
-/// lazy file creation, debounced atomic autosave, IME-safe debounced renaming for derived Note Titles,
+/// lazy file creation, debounced atomic autosave, taking an untitled Note's title once from its opening H1,
 /// explicit Note Titles, flush, and cleanup.
 @MainActor
 public final class NoteController {
@@ -73,6 +73,8 @@ public final class NoteController {
     public var onStateDidChange: ((NoteState) -> Void)?
     public var onTextReloaded: ((String) -> Void)?
     public var isComposingIME: () -> Bool
+    /// Whether the caret touches a range of the text: the H1 is not taken as the title while it is being written.
+    public var isCaretInRange: (NSRange) -> Bool = { _ in false }
 
     public private(set) var noteURL: URL?
     public private(set) var text: String = ""
@@ -91,10 +93,8 @@ public final class NoteController {
     private let renameDelay: TimeInterval
     private let now: () -> Date
     private var hasPendingWrite = false
-    private var hasPendingRename = false
     private var isPerformingSelfWrite = false
     private var noteCreationDate: Date?
-    private var liveDerivedTitle: String?
 
     public init(
         preferences: PreferencesStore,
@@ -121,7 +121,11 @@ public final class NoteController {
     }
 
     public var currentState: NoteState {
-        let resolvedTitle = liveDerivedTitle ?? noteURL?.lastPathComponent ?? "Untitled"
+        let fileTitle = noteURL?.lastPathComponent
+        let pendingTitle = isTitleExplicit
+            ? explicitBaseName.map { "\($0).md" }
+            : NoteFilenameDeriver.headingTitle(in: text).map { "\($0.baseName).md" }
+        let resolvedTitle = (isTitleExplicit ? fileTitle ?? pendingTitle : pendingTitle ?? fileTitle) ?? "Untitled"
         return NoteState(
             noteURL: noteURL,
             text: text,
@@ -137,8 +141,6 @@ public final class NoteController {
         autosaveScheduler.cancel()
         renameScheduler.cancel()
         hasPendingWrite = false
-        hasPendingRename = false
-        liveDerivedTitle = nil
         noteCreationDate = nil
 
         if let savedPath = locationStore.notePath {
@@ -150,8 +152,7 @@ public final class NoteController {
                 text = loadedText
                 noteCreationDate = creationDate(for: candidateURL)
                 saveStatus = .saved
-                isTitleExplicit = locationStore.isTitleExplicit
-                explicitBaseName = isTitleExplicit ? candidateURL.deletingPathExtension().lastPathComponent : nil
+                setTitleMode(for: candidateURL, isExplicit: locationStore.isTitleExplicit)
                 startWatchingActiveNote(at: candidateURL)
                 emitState(reloadEditorText: true)
                 return
@@ -168,7 +169,7 @@ public final class NoteController {
     }
 
     /// Loads an existing Note file (which must be inside the Note Folder) into this controller,
-    /// replacing the current Note after flushing it. Opened files keep their name unless told otherwise.
+    /// replacing the current Note after flushing it. Only an untitled Note can still take its H1 as its title.
     public func open(url: URL, isTitleExplicit explicit: Bool = true) throws {
         let candidateURL = url.standardizedFileURL
         guard folderManager.contains(candidateURL) else {
@@ -179,51 +180,48 @@ public final class NoteController {
         autosaveScheduler.cancel()
         renameScheduler.cancel()
         hasPendingWrite = false
-        hasPendingRename = false
-        liveDerivedTitle = nil
         noteURL = candidateURL
         text = loadedText
         noteCreationDate = creationDate(for: candidateURL)
         saveStatus = .saved
-        setTitleMode(explicitBase: explicit ? candidateURL.deletingPathExtension().lastPathComponent : nil)
+        setTitleMode(for: candidateURL, isExplicit: explicit)
         locationStore.notePath = candidateURL.path
         startWatchingActiveNote(at: candidateURL)
         emitState(reloadEditorText: true)
     }
 
-    /// Sets the Note Title from the header field. A non-empty title becomes explicit and renames the file now;
-    /// an empty title returns the Note to a derived title that follows its first meaningful line.
+    /// Sets the Note Title from the header field and renames the file now. An empty title takes the opening H1;
+    /// without one, a saved Note keeps its name and an unsaved Note becomes untitled.
     public func setTitle(_ rawTitle: String) {
         let trimmed = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            setTitleMode(explicitBase: nil)
-            liveDerivedTitle = nil
-            if noteURL != nil, !text.isEmpty {
-                hasPendingRename = true
-                performPendingRename(ignoreIMEGuard: true)
-            } else {
-                emitState(reloadEditorText: false)
+        let requested = trimmed.isEmpty
+            ? NoteFilenameDeriver.headingTitle(in: text)?.baseName
+            : NoteFilenameDeriver.sanitizeTitle(trimmed)
+        guard let base = requested else {
+            if trimmed.isEmpty, noteURL == nil {
+                setTitleMode(explicitBase: nil)
             }
-            return
-        }
-        guard let base = NoteFilenameDeriver.sanitizeTitle(trimmed) else {
             emitState(reloadEditorText: false)
             return
         }
 
         renameScheduler.cancel()
-        hasPendingRename = false
-        setTitleMode(explicitBase: base)
-
         if let currentURL = noteURL {
             renameExplicitly(from: currentURL, toBase: base)
-        } else if !text.isEmpty {
-            liveDerivedTitle = "\(base).md"
-            performAutosaveWrite(ignoreIMEGuard: true)
-        } else {
-            liveDerivedTitle = "\(base).md"
-            emitState(reloadEditorText: false)
+            return
         }
+        setTitleMode(explicitBase: base)
+        if text.isEmpty {
+            emitState(reloadEditorText: false)
+        } else {
+            performAutosaveWrite(ignoreEditingGuards: true)
+        }
+    }
+
+    /// A file whose name is not a fallback name already has its title.
+    private func setTitleMode(for url: URL, isExplicit: Bool) {
+        let base = url.deletingPathExtension().lastPathComponent
+        setTitleMode(explicitBase: isExplicit || !NoteFilenameDeriver.isFallbackBaseName(base) ? base : nil)
     }
 
     private func setTitleMode(explicitBase: String?) {
@@ -244,8 +242,7 @@ public final class NoteController {
                 locationStore.notePath = targetURL.path
                 startWatchingActiveNote(at: targetURL)
             }
-            explicitBaseName = targetURL.deletingPathExtension().lastPathComponent
-            liveDerivedTitle = nil
+            setTitleMode(explicitBase: targetURL.deletingPathExtension().lastPathComponent)
             emitState(reloadEditorText: false)
         } catch {
             saveStatus = .failed(error.localizedDescription)
@@ -261,46 +258,13 @@ public final class NoteController {
             autosaveScheduler.cancel()
             renameScheduler.cancel()
             hasPendingWrite = false
-            hasPendingRename = false
-            liveDerivedTitle = nil
             noteCreationDate = nil
             saveStatus = .idle
             emitState(reloadEditorText: false)
             return
         }
 
-        if isTitleExplicit {
-            renameScheduler.cancel()
-            hasPendingRename = false
-            liveDerivedTitle = noteURL == nil ? explicitBaseName.map { "\($0).md" } : nil
-        } else if newText.isEmpty {
-            renameScheduler.cancel()
-            hasPendingRename = false
-            liveDerivedTitle = "Untitled"
-        } else {
-            let creationDate = ensureCreationDate()
-            let derivedBase = NoteFilenameDeriver.deriveBaseName(from: newText, fallbackDate: creationDate)
-            let derivedFilename = "\(derivedBase).md"
-
-            if let currentURL = noteURL {
-                let currentBase = currentURL.deletingPathExtension().lastPathComponent
-                if derivedBase != currentBase {
-                    hasPendingRename = true
-                    liveDerivedTitle = derivedFilename
-                    renameScheduler.schedule(after: renameDelay) { [weak self] in
-                        self?.performPendingRename()
-                    }
-                } else {
-                    hasPendingRename = false
-                    renameScheduler.cancel()
-                    liveDerivedTitle = nil
-                }
-            } else {
-                liveDerivedTitle = derivedFilename
-                hasPendingRename = isComposingIME()
-            }
-        }
-
+        scheduleTitleFromHeading()
         hasPendingWrite = true
         saveStatus = .saving
         emitState(reloadEditorText: false)
@@ -310,12 +274,38 @@ public final class NoteController {
         }
     }
 
-    /// Notifies the controller that IME composition ended so any deferred rename can be scheduled.
+    /// Notifies the controller that IME composition ended, so a deferred title can be taken.
     public func imeCompositionDidEnd() {
-        guard !isTitleExplicit, hasPendingRename, !isComposingIME(), !text.isEmpty else { return }
-        renameScheduler.schedule(after: renameDelay) { [weak self] in
-            self?.performPendingRename()
+        scheduleTitleFromHeading()
+    }
+
+    /// Notifies the controller that the caret moved, possibly off the H1 line.
+    public func caretDidMove() {
+        scheduleTitleFromHeading()
+    }
+
+    private func scheduleTitleFromHeading() {
+        guard !isTitleExplicit, !text.isEmpty else {
+            renameScheduler.cancel()
+            return
         }
+        renameScheduler.schedule(after: renameDelay) { [weak self] in
+            self?.takeTitleFromHeading()
+        }
+    }
+
+    /// The H1 an untitled Note can take as its title now: not while its line is still being written.
+    private func availableHeadingTitle(ignoreEditingGuards: Bool) -> String? {
+        guard !isTitleExplicit, let heading = NoteFilenameDeriver.headingTitle(in: text) else { return nil }
+        guard ignoreEditingGuards || (!isComposingIME() && !isCaretInRange(heading.lineRange)) else { return nil }
+        return heading.baseName
+    }
+
+    /// Renames a saved untitled Note after its H1, once; the title is explicit from then on.
+    private func takeTitleFromHeading(ignoreEditingGuards: Bool = false) {
+        guard let currentURL = noteURL,
+              let base = availableHeadingTitle(ignoreEditingGuards: ignoreEditingGuards) else { return }
+        renameExplicitly(from: currentURL, toBase: base)
     }
 
     /// Flushes any pending edits and renames immediately (or deletes the empty file if cleared).
@@ -364,8 +354,6 @@ public final class NoteController {
         noteURL = nil
         text = ""
         hasPendingWrite = false
-        hasPendingRename = false
-        liveDerivedTitle = nil
         noteCreationDate = nil
         locationStore.notePath = nil
         setTitleMode(explicitBase: nil)
@@ -381,30 +369,20 @@ public final class NoteController {
         if !FileManager.default.fileExists(atPath: currentURL.path) {
             fileWatcher.stopWatching()
             renameScheduler.cancel()
-            hasPendingRename = false
             noteURL = nil
             locationStore.notePath = nil
             hasPendingWrite = !text.isEmpty
-            if text.isEmpty {
-                liveDerivedTitle = nil
-            } else if let explicitBaseName {
-                liveDerivedTitle = "\(explicitBaseName).md"
-            } else {
-                liveDerivedTitle = NoteFilenameDeriver.deriveFilename(from: text, fallbackDate: ensureCreationDate())
-            }
             saveStatus = .idle
             emitState(reloadEditorText: false)
             return
         }
 
-        guard !hasPendingWrite, !hasPendingRename, !isComposingIME() else { return }
+        guard !hasPendingWrite, !isComposingIME() else { return }
         guard let diskText = try? folderManager.readNote(at: currentURL) else { return }
         guard diskText != text else { return }
 
         text = diskText
         hasPendingWrite = false
-        hasPendingRename = false
-        liveDerivedTitle = nil
         saveStatus = .saved
         emitState(reloadEditorText: true)
     }
@@ -417,8 +395,6 @@ public final class NoteController {
         if text.isEmpty {
             deleteActiveNoteFileIfNeeded()
             hasPendingWrite = false
-            hasPendingRename = false
-            liveDerivedTitle = nil
             noteCreationDate = nil
             saveStatus = .idle
             emitState(reloadEditorText: false)
@@ -426,14 +402,12 @@ public final class NoteController {
         }
 
         if hasPendingWrite || noteURL == nil {
-            performAutosaveWrite(ignoreIMEGuard: true)
+            performAutosaveWrite(ignoreEditingGuards: true)
         }
-        if hasPendingRename {
-            performPendingRename(ignoreIMEGuard: true)
-        }
+        takeTitleFromHeading(ignoreEditingGuards: true)
     }
 
-    private func performAutosaveWrite(ignoreIMEGuard: Bool = false) {
+    private func performAutosaveWrite(ignoreEditingGuards: Bool = false) {
         isPerformingSelfWrite = true
         defer { isPerformingSelfWrite = false }
 
@@ -463,19 +437,11 @@ public final class NoteController {
                 targetURL = existingURL
             } else {
                 let creationDate = ensureCreationDate()
-                if let explicitBaseName {
-                    targetURL = try folderManager.resolveUniqueNoteURL(baseName: explicitBaseName, excluding: nil)
-                    self.explicitBaseName = targetURL.deletingPathExtension().lastPathComponent
-                    hasPendingRename = false
-                    liveDerivedTitle = nil
-                } else if !ignoreIMEGuard && isComposingIME() {
-                    targetURL = try folderManager.allocateNewNoteURL(at: creationDate)
-                    hasPendingRename = true
+                if let base = explicitBaseName ?? availableHeadingTitle(ignoreEditingGuards: ignoreEditingGuards) {
+                    targetURL = try folderManager.resolveUniqueNoteURL(baseName: base, excluding: nil)
+                    setTitleMode(explicitBase: targetURL.deletingPathExtension().lastPathComponent)
                 } else {
-                    let derivedBase = NoteFilenameDeriver.deriveBaseName(from: text, fallbackDate: creationDate)
-                    targetURL = try folderManager.resolveUniqueNoteURL(baseName: derivedBase, excluding: nil)
-                    hasPendingRename = false
-                    liveDerivedTitle = nil
+                    targetURL = try folderManager.allocateNewNoteURL(at: creationDate)
                 }
                 noteURL = targetURL
             }
@@ -485,39 +451,6 @@ public final class NoteController {
             locationStore.notePath = targetURL.path
             hasPendingWrite = false
             saveStatus = .saved
-            emitState(reloadEditorText: false)
-        } catch {
-            saveStatus = .failed(error.localizedDescription)
-            emitState(reloadEditorText: false)
-        }
-    }
-
-    private func performPendingRename(ignoreIMEGuard: Bool = false) {
-        guard !isTitleExplicit else {
-            hasPendingRename = false
-            return
-        }
-        guard (ignoreIMEGuard || !isComposingIME()), hasPendingRename, !text.isEmpty, let currentURL = noteURL else {
-            return
-        }
-
-        let creationDate = ensureCreationDate()
-        let derivedBase = NoteFilenameDeriver.deriveBaseName(from: text, fallbackDate: creationDate)
-
-        isPerformingSelfWrite = true
-        defer { isPerformingSelfWrite = false }
-
-        do {
-            let targetURL = try folderManager.resolveUniqueNoteURL(baseName: derivedBase, excluding: currentURL)
-            if targetURL.path != currentURL.path {
-                fileWatcher.stopWatching()
-                try folderManager.renameNote(from: currentURL, to: targetURL)
-                noteURL = targetURL
-                locationStore.notePath = targetURL.path
-                startWatchingActiveNote(at: targetURL)
-            }
-            hasPendingRename = false
-            liveDerivedTitle = nil
             emitState(reloadEditorText: false)
         } catch {
             saveStatus = .failed(error.localizedDescription)
@@ -554,6 +487,8 @@ public final class NoteController {
         try? folderManager.deleteNoteIfExists(at: existingURL)
         noteURL = nil
         locationStore.notePath = nil
+        // The emptied Note is gone; what is typed next is a new, untitled one.
+        setTitleMode(explicitBase: nil)
     }
 
     private func emitState(reloadEditorText: Bool) {

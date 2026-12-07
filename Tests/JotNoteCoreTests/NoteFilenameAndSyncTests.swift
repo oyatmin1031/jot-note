@@ -14,84 +14,53 @@ struct NoteFilenameAndSyncTests {
         return "Untitled \(formatter.string(from: fixedDate))"
     }
 
-    @Test("Slice 1: Strips Markdown prefixes and inline syntax and falls back when blank or punctuation-only")
-    func stripsMarkdownAndFallsBack() {
-        #expect(
-            NoteFilenameDeriver.deriveBaseName(from: "# Hello World\nBody text", fallbackDate: fixedDate)
-                == "Hello World"
-        )
-        #expect(
-            NoteFilenameDeriver.deriveBaseName(
-                from: "- [x] **Buy** [milk](https://example.com) and ![pic](assets/a.png)",
-                fallbackDate: fixedDate
-            ) == "Buy milk and pic"
-        )
-        #expect(
-            NoteFilenameDeriver.deriveBaseName(
-                from: "> ### _Quoted_ ~~old~~ `code`",
-                fallbackDate: fixedDate
-            ) == "Quoted old code"
-        )
-        #expect(
-            NoteFilenameDeriver.deriveBaseName(from: "1. First item", fallbackDate: fixedDate)
-                == "First item"
-        )
-        #expect(
-            NoteFilenameDeriver.deriveBaseName(from: "* __Bold__ bullet", fallbackDate: fixedDate)
-                == "Bold bullet"
-        )
-        #expect(
-            NoteFilenameDeriver.deriveBaseName(from: "snake_case_note", fallbackDate: fixedDate)
-                == "snake_case_note"
-        )
+    private func title(_ text: String) -> String? {
+        NoteFilenameDeriver.headingTitle(in: text)?.baseName
+    }
 
-        // Blank or punctuation-only first lines fall back to Untitled YYYY-MM-DD HH-mm-ss.
-        for blankOrPunctuation in ["", "   \t  ", "\n\n", "---", "### ", "- [ ] ", "!@#$%^&*()"] {
-            #expect(
-                NoteFilenameDeriver.deriveBaseName(from: blankOrPunctuation, fallbackDate: fixedDate)
-                    == expectedFallbackBaseName
-            )
+    @Test("Only an opening H1 gives a title, with inline Markdown stripped")
+    func headingTitles() {
+        #expect(title("# Hello World\nBody text") == "Hello World")
+        #expect(title("# **Buy** [milk](https://example.com) and ![pic](assets/a.png)") == "Buy milk and pic")
+        #expect(title("# _Quoted_ ~~old~~ `code`") == "Quoted old code")
+        #expect(title("# 3. snake_case_note") == "3. snake_case_note")
+
+        let untitled = [
+            "", "\n\n", "---", "plain line", "## H2", "#tag", "# ", "# !@#$%", "- item", "> # Quoted",
+            "plain line\n# Later heading"
+        ]
+        for text in untitled {
+            #expect(title(text) == nil, "\(text)")
         }
     }
 
-    @Test("Slice 2: Replaces unsafe characters, strips leading dots, and truncates safely at 80 UTF-8 bytes")
+    @Test("The H1 line range is in UTF-16 units, after frontmatter and blank lines")
+    func headingLineRange() throws {
+        let text = "---\r\ntag: 😀\r\n---\r\n\n# 제목 😀\nbody"
+        let heading = try #require(NoteFilenameDeriver.headingTitle(in: text))
+        #expect((text as NSString).substring(with: heading.lineRange) == "# 제목 😀")
+    }
+
+    @Test("Fallback names are recognized, numbered or not")
+    func fallbackNames() {
+        #expect(NoteFilenameDeriver.fallbackBaseName(for: fixedDate) == expectedFallbackBaseName)
+        #expect(NoteFilenameDeriver.isFallbackBaseName(expectedFallbackBaseName))
+        #expect(NoteFilenameDeriver.isFallbackBaseName("\(expectedFallbackBaseName) 2"))
+        #expect(!NoteFilenameDeriver.isFallbackBaseName("Untitled"))
+        #expect(!NoteFilenameDeriver.isFallbackBaseName("Untitled plan"))
+    }
+
+    @Test("Slice 2: Replaces unsafe characters, strips leading dots, and truncates safely at 200 UTF-8 bytes")
     func sanitizesUnsafeCharactersLeadingDotsAndUTF8Bytes() {
-        let forbiddenResult = NoteFilenameDeriver.deriveBaseName(
-            from: "  2026/12/06: Plan\\Draft*1? \"A<B>C|D\"\u{0000}  ",
-            fallbackDate: fixedDate
-        )
-        let forbiddenScalars = CharacterSet(charactersIn: "/:\\*?\"<>|\u{0000}")
-        #expect(forbiddenResult.unicodeScalars.contains { forbiddenScalars.contains($0) } == false)
-        #expect(forbiddenResult.hasPrefix(" ") == false)
-        #expect(forbiddenResult.hasSuffix(" ") == false)
-        #expect(forbiddenResult == "2026-12-06- Plan Draft1 A B C D")
+        #expect(title("#   2026/12/06: Plan\\Draft*1? \"A<B>C|D\"\u{0000}  ") == "2026-12-06- Plan Draft1 A B C D")
+        #expect(title("# ...hidden.note") == "hidden.note")
+        #expect(title("# . . . secret") == "secret")
+        #expect(title("# ///:::*?\"<>|") == nil)
 
-        #expect(
-            NoteFilenameDeriver.deriveBaseName(from: "...hidden.note", fallbackDate: fixedDate)
-                == "hidden.note"
-        )
-        #expect(
-            NoteFilenameDeriver.deriveBaseName(from: ". . . secret", fallbackDate: fixedDate)
-                == "secret"
-        )
-        #expect(
-            NoteFilenameDeriver.deriveBaseName(from: "///:::*?\"<>|", fallbackDate: fixedDate)
-                == expectedFallbackBaseName
-        )
-
-        // 40 Hangul syllables (120 UTF-8 bytes) -> truncated at 26 syllables (78 UTF-8 bytes) without splitting.
-        let longKorean = String(repeating: "가", count: 40)
-        let truncatedKorean = NoteFilenameDeriver.deriveBaseName(from: longKorean, fallbackDate: fixedDate)
-        #expect(truncatedKorean.utf8.count <= 80)
-        #expect(truncatedKorean == String(repeating: "가", count: 26))
-
-        // 79 ASCII bytes + 3-byte Hangul character -> stops at 79 bytes without splitting Hangul.
-        let boundaryMixed = String(repeating: "a", count: 79) + "한글"
-        let truncatedMixed = NoteFilenameDeriver.deriveBaseName(from: boundaryMixed, fallbackDate: fixedDate)
-        #expect(truncatedMixed.utf8.count == 79)
-        #expect(truncatedMixed == String(repeating: "a", count: 79))
-
-        #expect(NoteFilenameDeriver.deriveFilename(from: "# 회의 메모", fallbackDate: fixedDate) == "회의 메모.md")
+        // 80 Hangul syllables (240 UTF-8 bytes) -> truncated at 66 syllables (198 UTF-8 bytes) without splitting.
+        #expect(title("# " + String(repeating: "가", count: 80)) == String(repeating: "가", count: 66))
+        // 199 ASCII bytes + 3-byte Hangul character -> stops at 199 bytes without splitting Hangul.
+        #expect(title("# " + String(repeating: "a", count: 199) + "한글") == String(repeating: "a", count: 199))
     }
 
     private func makeTempDirectory() throws -> URL {
@@ -151,299 +120,188 @@ struct NoteFilenameAndSyncTests {
         func activateApplication(pid: pid_t) {}
     }
 
-    @Test("Slice 4: Debounced IME-safe renaming, live header title, stable fallback timestamp, and flush on hide/newNote/quit")
-    func debouncedIMESafeRenamingAndFlushes() throws {
-        let tempRoot = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: tempRoot) }
+    @MainActor
+    private struct PanelFixture {
+        let folderURL: URL
+        let preferences: InMemoryPreferencesStore
+        let autosave = ManualDebounceScheduler()
+        let rename = ManualDebounceScheduler()
+        let controller: NoteController
+        let panel: CapturePanelController
 
-        let folderURL = tempRoot.appendingPathComponent("JotNote", isDirectory: true)
-        let preferences = InMemoryPreferencesStore(noteFolderPath: folderURL.path)
-        let folderManager = NoteFolderManager(preferences: preferences, defaultFolderURL: folderURL)
-        let autosaveScheduler = ManualDebounceScheduler()
-        let renameScheduler = ManualDebounceScheduler()
-        var currentTime = fixedDate
-        var composingIME = false
+        var editor: NoteEditorView { panel.editorView }
+        var fileName: String? { controller.noteURL?.lastPathComponent }
 
-        let controller = NoteController(
-            preferences: preferences,
-            folderManager: folderManager,
-            autosaveScheduler: autosaveScheduler,
-            renameScheduler: renameScheduler,
-            isComposingIME: { composingIME },
-            now: { currentTime }
-        )
-        try controller.restore()
+        init(root: URL, now: Date) throws {
+            folderURL = root.appendingPathComponent("JotNote", isDirectory: true)
+            preferences = InMemoryPreferencesStore(noteFolderPath: folderURL.path)
+            controller = NoteController(
+                preferences: preferences,
+                folderManager: NoteFolderManager(preferences: preferences, defaultFolderURL: folderURL),
+                autosaveScheduler: autosave,
+                renameScheduler: rename,
+                now: { now }
+            )
+            try controller.restore()
+            panel = CapturePanelController(
+                preferences: preferences,
+                workspaceFocus: StubWorkspaceFocusAdapter(),
+                screenProvider: {
+                    (CGRect(x: 0, y: 0, width: 1440, height: 900), [CGRect(x: 0, y: 0, width: 1440, height: 900)])
+                },
+                activeNoteController: controller
+            )
+            panel.isPinned = true
+            panel.show()
+        }
 
-        let panelController = CapturePanelController(
-            preferences: preferences,
-            workspaceFocus: StubWorkspaceFocusAdapter(),
-            screenProvider: {
-                (CGRect(x: 0, y: 0, width: 1440, height: 900), [CGRect(x: 0, y: 0, width: 1440, height: 900)])
-            },
-            activeNoteController: controller
-        )
+        func type(_ text: String) {
+            editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
 
-        // 1. First edit creates derived file on autosave and updates live header title.
-        controller.editorTextDidChange("# 회의 메모\n첫 번째 안건")
-        #expect(panelController.headerView.displayedTitle == "회의 메모")
-        autosaveScheduler.firePending()
-        let initialURL = try #require(controller.noteURL)
-        #expect(initialURL.lastPathComponent == "회의 메모.md")
-        #expect(FileManager.default.fileExists(atPath: initialURL.path))
+        func compose(_ text: String) {
+            editor.setMarkedText(
+                text,
+                selectedRange: NSRange(location: (text as NSString).length, length: 0),
+                replacementRange: NSRange(location: NSNotFound, length: 0)
+            )
+            editor.didChangeText()
+        }
 
-        // 2. Editing first line while IME composition is active updates live title but NEVER renames while composing.
-        composingIME = true
-        controller.editorTextDidChange("# 회의 록\n첫 번째 안건")
-        #expect(panelController.headerView.displayedTitle == "회의 록")
-        #expect(renameScheduler.lastScheduledDelay == NoteController.defaultRenameDelay)
-        autosaveScheduler.firePending()
-        renameScheduler.firePending()
-        #expect(controller.noteURL?.lastPathComponent == "회의 메모.md")
-        #expect(FileManager.default.fileExists(atPath: initialURL.path))
+        func fireTimers() {
+            autosave.firePending()
+            rename.firePending()
+        }
 
-        // 3. Ending IME composition schedules/allows rename after 400ms debounce.
-        composingIME = false
-        controller.imeCompositionDidEnd()
-        #expect(renameScheduler.hasPendingAction)
-        renameScheduler.firePending()
-        let renamedURL = try #require(controller.noteURL)
-        #expect(renamedURL.lastPathComponent == "회의 록.md")
-        #expect(FileManager.default.fileExists(atPath: renamedURL.path))
-        #expect(FileManager.default.fileExists(atPath: initialURL.path) == false)
-        #expect(preferences.activeNotePath == renamedURL.path)
+        func files() throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: folderURL.path).sorted()
+        }
 
-        // 4. Panel hide flushes pending rename immediately without waiting for renameScheduler.
-        controller.editorTextDidChange("# Hide Flushed Title")
-        #expect(renameScheduler.hasPendingAction)
-        controller.handlePanelWillHide()
-        #expect(renameScheduler.hasPendingAction == false)
-        #expect(controller.noteURL?.lastPathComponent == "Hide Flushed Title.md")
-        #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("Hide Flushed Title.md").path))
-
-        // 5. New Note flushes pending rename immediately and resets for next Note.
-        controller.editorTextDidChange("# NewNote Flushed")
-        controller.startNewNote()
-        #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("NewNote Flushed.md").path))
-        #expect(controller.noteURL == nil)
-        #expect(panelController.headerView.displayedTitle == "Untitled")
-
-        // 6. A Note with no meaningful line (code only) keeps stable creation timestamp across subsequent line-2 edits and flushes on quit.
-        controller.editorTextDidChange("```\nLine two at t0")
-        autosaveScheduler.firePending()
-        let fallbackURL = try #require(controller.noteURL)
-        #expect(fallbackURL.lastPathComponent == "\(expectedFallbackBaseName).md")
-
-        currentTime = fixedDate.addingTimeInterval(45)
-        controller.editorTextDidChange("```\nLine two at t+45s")
-        autosaveScheduler.firePending()
-        renameScheduler.firePending()
-        #expect(controller.noteURL?.lastPathComponent == "\(expectedFallbackBaseName).md")
-
-        // Changing first line before quit and terminating flushes rename immediately.
-        controller.editorTextDidChange("# Quit Flushed Title\nLine two at t+45s")
-        controller.handleApplicationWillTerminate()
-        #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("Quit Flushed Title.md").path))
-        #expect(FileManager.default.fileExists(atPath: fallbackURL.path) == false)
-
-        // 7. CapturePanelController wires editorView.hasMarkedText() as IME composition guard.
-        controller.startNewNote()
-        panelController.show()
-        panelController.editorView.string = "Initial Title"
-        panelController.editorView.didChangeText()
-        autosaveScheduler.firePending()
-        #expect(controller.noteURL?.lastPathComponent == "Initial Title.md")
-
-        panelController.editorView.setMarkedText(
-            "한",
-            selectedRange: NSRange(location: 1, length: 0),
-            replacementRange: NSRange(location: 0, length: 13)
-        )
-        panelController.editorView.didChangeText()
-        renameScheduler.firePending()
-        #expect(controller.noteURL?.lastPathComponent == "Initial Title.md")
-
-        panelController.editorView.unmarkText()
-        panelController.editorView.string = "Final Korean Title"
-        panelController.editorView.didChangeText()
-        renameScheduler.firePending()
-        #expect(controller.noteURL?.lastPathComponent == "Final Korean Title.md")
-        #expect(panelController.headerView.displayedTitle == "Final Korean Title")
-
-        panelController.hide(restorePreviousApp: false)
-        panelController.panel.delegate = nil
-        panelController.panel.close()
+        func close() {
+            panel.hide(restorePreviousApp: false)
+            panel.panel.delegate = nil
+            panel.panel.close()
+        }
     }
 
-    @Test("Ending IME composition via editorView.unmarkText schedules and completes deferred rename")
-    func imeCompositionEndTriggersDeferredRename() throws {
-        let tempRoot = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: tempRoot) }
+    @Test("The H1 becomes the title once, when the caret leaves its line; later H1 edits do not rename")
+    func headingTitleTakenOnce() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fx = try PanelFixture(root: root, now: fixedDate)
+        defer { fx.close() }
 
-        let folderURL = tempRoot.appendingPathComponent("JotNote", isDirectory: true)
-        let preferences = InMemoryPreferencesStore(noteFolderPath: folderURL.path)
-        let folderManager = NoteFolderManager(preferences: preferences, defaultFolderURL: folderURL)
-        let autosaveScheduler = ManualDebounceScheduler()
-        let renameScheduler = ManualDebounceScheduler()
+        fx.type("# 회의")
+        fx.fireTimers()
+        #expect(fx.fileName == "\(expectedFallbackBaseName).md")
+        #expect(fx.panel.headerView.displayedTitle == "회의")
 
-        let controller = NoteController(
-            preferences: preferences,
-            folderManager: folderManager,
-            autosaveScheduler: autosaveScheduler,
-            renameScheduler: renameScheduler,
-            now: { fixedDate }
-        )
-        try controller.restore()
+        fx.type(" 메모")
+        fx.fireTimers()
+        #expect(fx.fileName == "\(expectedFallbackBaseName).md")
 
-        let panelController = CapturePanelController(
-            preferences: preferences,
-            workspaceFocus: StubWorkspaceFocusAdapter(),
-            screenProvider: {
-                (CGRect(x: 0, y: 0, width: 1440, height: 900), [CGRect(x: 0, y: 0, width: 1440, height: 900)])
-            },
-            activeNoteController: controller
-        )
-        panelController.show()
+        fx.type("\n")
+        fx.fireTimers()
+        #expect(try fx.files() == ["회의 메모.md"])
+        #expect(fx.controller.isTitleExplicit)
+        #expect(fx.preferences.activeNotePath == fx.controller.noteURL?.path)
 
-        panelController.editorView.string = "Initial Title"
-        panelController.editorView.didChangeText()
-        autosaveScheduler.firePending()
-        #expect(controller.noteURL?.lastPathComponent == "Initial Title.md")
-
-        // Edit first line while IME composition is active -> rename is deferred.
-        panelController.editorView.setMarkedText(
-            "한글 제목",
-            selectedRange: NSRange(location: 5, length: 0),
-            replacementRange: NSRange(location: 0, length: 13)
-        )
-        panelController.editorView.didChangeText()
-        autosaveScheduler.firePending()
-        renameScheduler.firePending()
-        #expect(controller.noteURL?.lastPathComponent == "Initial Title.md")
-
-        // Commit IME composition via unmarkText() without further text edits -> schedules and completes rename.
-        panelController.editorView.unmarkText()
-        #expect(panelController.editorView.hasMarkedText() == false)
-        #expect(renameScheduler.hasPendingAction)
-        renameScheduler.firePending()
-
-        #expect(controller.noteURL?.lastPathComponent == "한글 제목.md")
-        #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("한글 제목.md").path))
-        #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("Initial Title.md").path) == false)
-
-        panelController.hide(restorePreviousApp: false)
-        panelController.hide(restorePreviousApp: false)
-        panelController.panel.delegate = nil
-        panelController.panel.close()
+        fx.editor.setSelectedRange(NSRange(location: 2, length: 0))
+        fx.type("새 ")
+        fx.editor.setSelectedRange(NSRange(location: (fx.editor.string as NSString).length, length: 0))
+        fx.fireTimers()
+        fx.controller.flush()
+        #expect(fx.controller.text == "# 새 회의 메모\n")
+        #expect(try fx.files() == ["회의 메모.md"])
     }
 
-    @Test("Flush, panel hide, New Note, and termination flush commit IME marked text and rename to match first line")
-    func flushHideNewNoteAndTerminationRenameEvenWhileIMEMarked() throws {
-        let tempRoot = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: tempRoot) }
+    @Test("A Note without an H1 stays untitled until one is added at the top and the caret moves off it")
+    func headingAddedLater() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fx = try PanelFixture(root: root, now: fixedDate)
+        defer { fx.close() }
 
-        let folderURL = tempRoot.appendingPathComponent("JotNote", isDirectory: true)
-        let preferences = InMemoryPreferencesStore(noteFolderPath: folderURL.path)
-        let folderManager = NoteFolderManager(preferences: preferences, defaultFolderURL: folderURL)
-        let autosaveScheduler = ManualDebounceScheduler()
-        let renameScheduler = ManualDebounceScheduler()
-        var composingIME = true
+        fx.type("우유 사기\n내일")
+        fx.fireTimers()
+        fx.controller.flush()
+        #expect(try fx.files() == ["\(expectedFallbackBaseName).md"])
+        #expect(!fx.controller.isTitleExplicit)
 
-        // 1. Direct NoteController.flush() while isComposingIME() is true (new note and existing note).
-        let directController = NoteController(
-            preferences: preferences,
-            folderManager: folderManager,
-            autosaveScheduler: autosaveScheduler,
-            renameScheduler: renameScheduler,
-            isComposingIME: { composingIME },
-            now: { fixedDate }
-        )
-        try directController.restore()
+        fx.editor.setSelectedRange(NSRange(location: 0, length: 0))
+        fx.type("# ")
+        fx.fireTimers()
+        #expect(try fx.files() == ["\(expectedFallbackBaseName).md"])
 
-        directController.editorTextDidChange("# Direct Flush IME")
-        directController.flush()
-        #expect(directController.noteURL?.lastPathComponent == "Direct Flush IME.md")
-        #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("Direct Flush IME.md").path))
+        // Moving the caret is enough; no further edit is needed.
+        fx.editor.setSelectedRange(NSRange(location: (fx.editor.string as NSString).length, length: 0))
+        fx.rename.firePending()
+        #expect(try fx.files() == ["우유 사기.md"])
+    }
 
-        directController.editorTextDidChange("# Direct Renamed IME")
-        directController.flush()
-        #expect(directController.noteURL?.lastPathComponent == "Direct Renamed IME.md")
-        #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("Direct Renamed IME.md").path))
+    @Test("The title waits for IME composition to end")
+    func headingTitleWaitsForIME() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fx = try PanelFixture(root: root, now: fixedDate)
+        defer { fx.close() }
 
-        // 2. CapturePanelController.hide(), New Note, and flushBeforeTermination() while editorView.hasMarkedText() is true.
-        composingIME = false
-        let controller = NoteController(
-            preferences: preferences,
-            folderManager: folderManager,
-            autosaveScheduler: autosaveScheduler,
-            renameScheduler: renameScheduler,
-            now: { fixedDate }
-        )
-        try controller.restore()
-        controller.startNewNote()
+        fx.type("# 제목\n")
+        fx.compose("한")
+        #expect(fx.editor.hasMarkedText())
+        fx.fireTimers()
+        #expect(fx.fileName == "\(expectedFallbackBaseName).md")
 
-        let panelController = CapturePanelController(
-            preferences: preferences,
-            workspaceFocus: StubWorkspaceFocusAdapter(),
-            screenProvider: {
-                (CGRect(x: 0, y: 0, width: 1440, height: 900), [CGRect(x: 0, y: 0, width: 1440, height: 900)])
-            },
-            activeNoteController: controller
-        )
+        fx.editor.unmarkText()
+        #expect(fx.rename.hasPendingAction)
+        fx.rename.firePending()
+        #expect(try fx.files() == ["제목.md"])
+    }
 
-        // 2a. Hide while marked text is active
-        panelController.show()
-        panelController.editorView.string = "Before Hide"
-        panelController.editorView.didChangeText()
-        autosaveScheduler.firePending()
-        #expect(controller.noteURL?.lastPathComponent == "Before Hide.md")
+    @Test("Hide, New Note and quit commit marked text and take the H1 even with the caret on it")
+    func flushTakesHeadingTitle() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fx = try PanelFixture(root: root, now: fixedDate)
+        defer { fx.close() }
 
-        panelController.editorView.setMarkedText(
-            "하",
-            selectedRange: NSRange(location: 1, length: 0),
-            replacementRange: NSRange(location: 11, length: 0)
-        )
-        panelController.editorView.didChangeText()
-        #expect(panelController.editorView.hasMarkedText())
+        fx.type("# 숨")
+        fx.compose("김")
+        fx.panel.hide(restorePreviousApp: false)
+        #expect(fx.fileName == "숨김.md")
 
-        panelController.hide(restorePreviousApp: false)
-        #expect(panelController.editorView.hasMarkedText() == false)
-        #expect(controller.noteURL?.lastPathComponent == "Before Hide하.md")
-        #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("Before Hide하.md").path))
+        fx.panel.show()
+        fx.panel.startNewNote()
+        fx.type("# 새 노")
+        fx.compose("트")
+        fx.panel.startNewNote()
+        #expect(fx.controller.noteURL == nil)
+        #expect(fx.panel.headerView.displayedTitle == "Untitled")
 
-        // 2b. New Note while marked text is active (keeps editorView focused)
-        panelController.show()
-        panelController.editorView.setMarkedText(
-            "글",
-            selectedRange: NSRange(location: 1, length: 0),
-            replacementRange: NSRange(location: 0, length: (panelController.editorView.string as NSString).length)
-        )
-        panelController.editorView.didChangeText()
-        #expect(panelController.editorView.hasMarkedText())
+        fx.type("# 종")
+        fx.compose("료")
+        fx.panel.flushBeforeTermination()
+        #expect(try Set(fx.files()) == ["숨김.md", "새 노트.md", "종료.md"])
+    }
 
-        let newNoteButton = panelController.headerView.newNoteButton
-        #expect(newNoteButton.sendAction(newNoteButton.action, to: newNoteButton.target))
-        #expect(panelController.editorView.hasMarkedText() == false)
-        #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("글.md").path))
-        #expect(controller.noteURL == nil)
-        #expect(panelController.panel.firstResponder === panelController.editorView)
+    @Test("Emptying a titled Note and hiding deletes it; what is typed next is a new untitled Note")
+    func emptiedNoteForgetsTitle() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fx = try PanelFixture(root: root, now: fixedDate)
+        defer { fx.close() }
 
-        // 2c. Termination flush while marked text is active
-        panelController.editorView.setMarkedText(
-            "종료",
-            selectedRange: NSRange(location: 2, length: 0),
-            replacementRange: NSRange(location: 0, length: 0)
-        )
-        panelController.editorView.didChangeText()
-        #expect(panelController.editorView.hasMarkedText())
+        fx.type("# Old\n")
+        fx.fireTimers()
+        fx.editor.selectAll(nil)
+        fx.type("")
+        fx.panel.hide(restorePreviousApp: false)
+        #expect(try fx.files().isEmpty)
 
-        panelController.flushBeforeTermination()
-        #expect(panelController.editorView.hasMarkedText() == false)
-        #expect(controller.noteURL?.lastPathComponent == "종료.md")
-        #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent("종료.md").path))
-
-        panelController.hide(restorePreviousApp: false)
-        panelController.panel.delegate = nil
-        panelController.panel.close()
+        fx.panel.show()
+        fx.type("# New\n")
+        fx.fireTimers()
+        #expect(try fx.files() == ["New.md"])
     }
 
     @Test("Slice 5: External edits reload when idle, self-writes are suppressed, IME/pending writes are protected, and external deletion preserves text")
@@ -486,7 +344,7 @@ struct NoteFilenameAndSyncTests {
 
         // Save initial note -> real NoteFileWatcher should NOT self-reload on Jot Note's own write.
         controller.editorTextDidChange("# Sync Note\nInitial line")
-        autosaveScheduler.firePending()
+        controller.flush()
         let noteURL = try #require(controller.noteURL)
         #expect(noteURL.lastPathComponent == "Sync Note.md")
         #expect(reloadCount == 0)

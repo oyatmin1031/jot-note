@@ -12,6 +12,9 @@ open class NoteEditorView: NSTextView {
     /// Invoked whenever plain Markdown text changes in the editor.
     public var onTextChanged: ((String) -> Void)?
 
+    /// Invoked when the caret or selection settles somewhere new.
+    public var onSelectionChanged: (() -> Void)?
+
     /// Extension hook for inline live-preview rendering passes (only invoked when `hasMarkedText()` is false).
     public var onLivePreviewPassRequested: ((NSTextView) -> Void)?
 
@@ -144,6 +147,17 @@ open class NoteEditorView: NSTextView {
                 autoPairingTracker.pruneForCaret(location: charRange.location)
             }
             requestLivePreviewPassIfAllowed()
+        }
+    }
+
+    open override func setSelectedRanges(
+        _ ranges: [NSValue],
+        affinity: NSSelectionAffinity,
+        stillSelecting stillSelectingFlag: Bool
+    ) {
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelectingFlag)
+        if !stillSelectingFlag {
+            onSelectionChanged?()
         }
     }
 

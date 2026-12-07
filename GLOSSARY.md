@@ -5,7 +5,7 @@ A quick-capture macOS markdown note-taking app summoned from anywhere via a glob
 ## Language
 
 **Note**:
-A single markdown document stored as one `.md` file in the Note Folder, whose filename is derived from its first line.
+A single markdown document stored as one `.md` file in the Note Folder, whose filename is its Note Title.
 _Avoid_: Document, file, memo, entry, card
 
 **Active Note**:
@@ -13,7 +13,7 @@ The single Note currently loaded in the Capture Panel, which remains open across
 _Avoid_: Current draft, scratchpad, session note, open buffer
 
 **Note Title**:
-The name of a Note, identical to its filename without the `.md` extension. A Note Title is either explicit (set by the user, or kept from an existing file the user opened) and stays fixed, or derived from the Note's first meaningful line and follows that line as it changes.
+The name of a Note, identical to its filename without the `.md` extension. A new Note is untitled (`Untitled` plus its creation time) until the user types a title or its opening H1 is taken as the title, once. After that only the user changes it, in the header.
 _Avoid_: Filename, heading, name, label
 
 **Note Folder**:
