@@ -9,7 +9,7 @@ A single markdown document stored as one `.md` file in the Note Folder, whose fi
 _Avoid_: Document, file, memo, entry, card
 
 **Active Note**:
-The single Note currently loaded in the Capture Panel, which remains open across panel hide and show cycles until the user explicitly starts a new Note. A Note open in a Note Window is not an Active Note.
+The single Note currently loaded in the Capture Panel, which remains open across panel hide and show cycles until the user explicitly starts a new Note or closes it. A Note open in a Note Window is not an Active Note.
 _Avoid_: Current draft, scratchpad, session note, open buffer
 
 **Note Title**:

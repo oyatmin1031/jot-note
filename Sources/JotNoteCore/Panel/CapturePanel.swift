@@ -41,6 +41,7 @@ public class NoteEditorPanel: NSPanel {
 
     public override func resignKey() {
         super.resignKey()
+        headerView.clearButtonHover()
         updateTranslucency()
     }
 
@@ -153,8 +154,45 @@ public class NoteEditorPanel: NSPanel {
         minSize = CapturePanelLayout.minimumSize
         backgroundColor = .windowBackgroundColor
 
-        for buttonType in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+        for buttonType in [NSWindow.ButtonType.miniaturizeButton, .zoomButton] {
             standardWindowButton(buttonType)?.isHidden = true
+        }
+        configureCloseButton()
+    }
+
+    private func configureCloseButton() {
+        guard let button = standardWindowButton(.closeButton) else { return }
+        button.toolTip = role == .capturePanel ? "Close Note (⌘W)" : "Close Window (⌘W)"
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(centerCloseButtonInHeader),
+            name: NSWindow.didResizeNotification,
+            object: self
+        )
+        centerCloseButtonInHeader()
+    }
+
+    /// AppKit puts the close button back at its title-bar position whenever it lays out the title bar (on resize,
+    /// theme or title changes), so it is moved again after a resize, before drawing, and after each event.
+    public override func layoutIfNeeded() {
+        super.layoutIfNeeded()
+        centerCloseButtonInHeader()
+    }
+
+    public override func update() {
+        super.update()
+        centerCloseButtonInHeader()
+    }
+
+    @objc private func centerCloseButtonInHeader() {
+        guard let button = standardWindowButton(.closeButton), let titleBar = button.superview else { return }
+        let centerY = CapturePanelHeaderView.preferredHeight / 2
+        let origin = NSPoint(
+            x: CapturePanelHeaderView.closeButtonCenterX - button.frame.width / 2,
+            y: (titleBar.isFlipped ? centerY : titleBar.bounds.height - centerY) - button.frame.height / 2
+        )
+        if button.frame.origin != origin {
+            button.setFrameOrigin(origin)
         }
     }
 

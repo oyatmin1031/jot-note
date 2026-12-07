@@ -158,6 +158,24 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Saves the Active Note and hides the panel, which opens on a fresh empty Note next time. The file is kept.
+    /// If saving failed, the Note stays in the panel so nothing is lost.
+    public func closeNote() {
+        headerView.commitTitleEditing()
+        hide(restorePreviousApp: true)
+        if case .failed = activeNoteController?.currentState.saveStatus {
+            NSSound.beep()
+            return
+        }
+        startNewNote()
+    }
+
+    /// The close button closes the Note; the panel itself is only ever hidden.
+    public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        closeNote()
+        return false
+    }
+
     public func applyTheme(_ theme: AppTheme) {
         panel.applyTheme(theme)
     }
@@ -229,8 +247,8 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         editorView.onEscapeWithoutMarkedText = { [weak self] in
             self?.hide(restorePreviousApp: true)
         }
-        headerView.onClose = { [weak self] in
-            self?.hide(restorePreviousApp: true)
+        panel.onCloseShortcut = { [weak self] in
+            self?.closeNote()
         }
         headerView.onToggleTranslucency = { [weak self] in
             self?.toggleTranslucentWhenInactive()

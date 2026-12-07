@@ -401,7 +401,7 @@ struct NoteWindowsTests {
         let fieldEditor = try #require(header.titleField.currentEditor() as? NSTextView)
         fieldEditor.insertText("Final", replacementRange: NSRange(location: 0, length: 0))
 
-        header.closeButton.performClick(nil)
+        controller.window.standardWindowButton(.closeButton)?.performClick(nil)
 
         #expect(manager.windows.isEmpty)
         #expect(!controller.window.isVisible)
@@ -409,8 +409,8 @@ struct NoteWindowsTests {
         #expect(try fx.files() == ["Final.md"])
     }
 
-    @Test("Close button hides a pinned Capture Panel and keeps its Active Note")
-    func closeButtonHidesCapturePanel() throws {
+    @Test("Closing the Capture Panel's Note saves it and starts a fresh one", arguments: [false, true])
+    func closingCapturePanelNote(usesShortcut: Bool) throws {
         let fx = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fx.root) }
         let active = fx.makeController()
@@ -419,12 +419,35 @@ struct NoteWindowsTests {
         panelController.show()
         active.editorTextDidChange("# Keep")
 
-        panelController.headerView.closeButton.performClick(nil)
+        if usesShortcut {
+            panelController.panel.onCloseShortcut?()
+        } else {
+            panelController.panel.standardWindowButton(.closeButton)?.performClick(nil)
+        }
 
         #expect(!panelController.isVisible)
         #expect(panelController.isPinned)
-        #expect(active.text == "# Keep")
+        #expect(active.text.isEmpty)
+        #expect(active.noteURL == nil)
+        #expect(panelController.editorView.string.isEmpty)
         #expect(try fx.files() == ["Keep.md"])
+    }
+
+    @Test("Closing keeps the Note in the Capture Panel when it cannot be saved")
+    func closingUnsavableNoteKeepsIt() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let active = fx.makeController()
+        let panelController = CapturePanelController(preferences: fx.preferences, activeNoteController: active)
+        panelController.show()
+        try FileManager.default.removeItem(at: fx.folder)
+        try "not a folder".write(to: fx.folder, atomically: true, encoding: .utf8)
+        active.editorTextDidChange("precious")
+
+        panelController.closeNote()
+
+        #expect(!panelController.isVisible)
+        #expect(active.text == "precious")
     }
 
     @Test("Clearing the header title of a Note without an H1 shows its name again")

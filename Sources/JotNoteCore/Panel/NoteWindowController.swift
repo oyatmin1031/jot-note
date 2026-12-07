@@ -110,6 +110,7 @@ public final class NoteWindowController: NSObject, NSWindowDelegate {
 
     /// Flushes and closes the window (as `Cmd+W` does).
     public func close() {
+        window.headerView.commitTitleEditing()
         flush()
         window.close()
     }
@@ -129,6 +130,7 @@ public final class NoteWindowController: NSObject, NSWindowDelegate {
     // MARK: NSWindowDelegate
 
     public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        window.headerView.commitTitleEditing()
         flush()
         return true
     }
@@ -153,9 +155,6 @@ public final class NoteWindowController: NSObject, NSWindowDelegate {
     private func wireCallbacks() {
         // Note Windows never close or hide on Esc; Esc only cancels IME composition.
         window.editorView.onEscapeWithoutMarkedText = nil
-        window.headerView.onClose = { [weak self] in
-            self?.close()
-        }
         window.headerView.onTogglePin = { [weak self] in
             guard let self else { return }
             self.setPinned(!self.isPinned)
