@@ -229,6 +229,9 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         editorView.onEscapeWithoutMarkedText = { [weak self] in
             self?.hide(restorePreviousApp: true)
         }
+        headerView.onClose = { [weak self] in
+            self?.hide(restorePreviousApp: true)
+        }
         headerView.onToggleTranslucency = { [weak self] in
             self?.toggleTranslucentWhenInactive()
         }

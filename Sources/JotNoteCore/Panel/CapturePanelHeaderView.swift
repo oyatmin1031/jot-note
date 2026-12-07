@@ -6,12 +6,31 @@ public enum NoteHeaderRole {
     case noteWindow
 }
 
+/// Note Title field that leaves the mouse to the header until it is being edited.
+/// `NSWindow` focuses a clicked text field before its `mouseDown`, so the field must not be hit at all:
+/// it spans most of the header and would otherwise leave little room to grab the window.
+final class NoteTitleField: NSTextField {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        currentEditor() == nil ? nil : super.hitTest(point)
+    }
+
+    override func resetCursorRects() {
+        if currentEditor() != nil {
+            super.resetCursorRects()
+        } else {
+            addCursorRect(bounds, cursor: .arrow)
+        }
+    }
+}
+
 /// Thin draggable header bar displayed at the top of the Capture Panel and of each Note Window.
 /// Its title is an editable Note Title field: empty means a derived title, shown as the placeholder.
 @MainActor
 public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
     public static let preferredHeight: CGFloat = 36
 
+    /// Closes the Note Window or hides the Capture Panel; the Note's file is kept.
+    public var onClose: (() -> Void)?
     public var onNewNote: (() -> Void)?
     public var onTogglePin: (() -> Void)?
     public var onDetach: (() -> Void)?
@@ -23,6 +42,7 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
 
     public let titleField: NSTextField
     public let statusLabel: NSTextField
+    public let closeButton: NSButton
     public let newNoteButton: NSButton
     public let detachButton: NSButton
     public let translucencyButton: NSButton
@@ -38,8 +58,9 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
     private var isCurrentlyPinned = false
 
     public override init(frame frameRect: NSRect) {
-        self.titleField = NSTextField(string: "")
+        self.titleField = NoteTitleField(string: "")
         self.statusLabel = NSTextField(labelWithString: "")
+        self.closeButton = NSButton()
         self.newNoteButton = NSButton()
         self.detachButton = NSButton()
         self.translucencyButton = NSButton()
@@ -57,8 +78,18 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         true
     }
 
+    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
+    /// Drags the window, or starts editing when the title is double-clicked.
     public override func mouseDown(with event: NSEvent) {
-        window?.performDrag(with: event)
+        let isOnTitle = titleField.frame.contains(convert(event.locationInWindow, from: nil))
+        if event.clickCount == 2, isOnTitle {
+            window?.makeFirstResponder(titleField)
+        } else {
+            window?.performDrag(with: event)
+        }
     }
 
     /// Shows a Note Title: explicit titles fill the field, derived ones appear as the dimmed placeholder.
@@ -79,6 +110,8 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         detachButton.isHidden = role != .capturePanel
         detachWidthConstraint?.constant = role == .capturePanel ? 26 : 0
         detachSpacingConstraint?.constant = role == .capturePanel ? -4 : 0
+        closeButton.toolTip = role == .capturePanel ? "Hide Panel (Esc)" : "Close Window (⌘W)"
+        closeButton.setAccessibilityLabel(role == .capturePanel ? "Hide Panel" : "Close Window")
         newNoteButton.toolTip = role == .capturePanel ? "New Note (⌘N)" : "New Note Window (⌘N)"
         setPinned(isCurrentlyPinned)
         setTranslucentWhenInactive(isCurrentlyTranslucent)
@@ -172,6 +205,7 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         titleField.textColor = palette.headerTitle
         setPlaceholder(placeholderText)
         statusLabel.textColor = palette.headerSecondary
+        closeButton.contentTintColor = palette.headerSecondary
         newNoteButton.contentTintColor = palette.headerSecondary
         detachButton.contentTintColor = palette.headerSecondary
         separatorView.fillColor = palette.separator
@@ -181,6 +215,14 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
 
     @objc private func handleToggleTranslucency() {
         onToggleTranslucency?()
+    }
+
+    @objc private func handleClose() {
+        // A button click does not take focus, so commit a title still being edited.
+        if titleField.currentEditor() != nil {
+            window?.makeFirstResponder(nil)
+        }
+        onClose?()
     }
 
     @objc private func handleNewNote() {
@@ -210,7 +252,7 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         titleField.usesSingleLineMode = true
         titleField.cell?.isScrollable = true
         titleField.lineBreakMode = .byTruncatingTail
-        titleField.toolTip = "Note Title — leave empty to use the first line"
+        titleField.toolTip = "Double-click to edit the Note Title — leave empty to use the first line"
         titleField.delegate = self
         titleField.translatesAutoresizingMaskIntoConstraints = false
         setPlaceholder("Untitled")
@@ -220,6 +262,13 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
+        configureHeaderButton(
+            closeButton,
+            symbolName: "xmark",
+            accessibilityDescription: "Close",
+            toolTip: "Close",
+            action: #selector(handleClose)
+        )
         configureHeaderButton(
             newNoteButton,
             symbolName: "square.and.pencil",
@@ -255,6 +304,7 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         separatorView.fillColor = AppTheme.system.palette.separator
         separatorView.translatesAutoresizingMaskIntoConstraints = false
 
+        addSubview(closeButton)
         addSubview(titleField)
         addSubview(statusLabel)
         addSubview(newNoteButton)
@@ -266,7 +316,12 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: Self.preferredHeight),
 
-            titleField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            closeButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            closeButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            closeButton.widthAnchor.constraint(equalToConstant: 26),
+            closeButton.heightAnchor.constraint(equalToConstant: 24),
+
+            titleField.leadingAnchor.constraint(equalTo: closeButton.trailingAnchor, constant: 4),
             titleField.centerYAnchor.constraint(equalTo: centerYAnchor),
             titleField.trailingAnchor.constraint(lessThanOrEqualTo: statusLabel.leadingAnchor, constant: -8),
             titleField.widthAnchor.constraint(greaterThanOrEqualToConstant: 80),

@@ -347,6 +347,106 @@ struct NoteWindowsTests {
         #expect(shown == [1])
     }
 
+    // MARK: Close button
+
+    @Test("Close button saves and closes a Note Window, committing a title still being edited")
+    func closeButtonClosesNoteWindow() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let manager = makeManager(fx)
+        let controller = manager.newNoteWindow()
+        controller.noteController.editorTextDidChange("# Draft")
+        let header = controller.window.headerView
+        controller.window.makeFirstResponder(header.titleField)
+        let fieldEditor = try #require(header.titleField.currentEditor() as? NSTextView)
+        fieldEditor.insertText("Final", replacementRange: NSRange(location: 0, length: 0))
+
+        header.closeButton.performClick(nil)
+
+        #expect(manager.windows.isEmpty)
+        #expect(!controller.window.isVisible)
+        #expect(fx.preferences.noteWindowRecords.isEmpty)
+        #expect(try fx.files() == ["Final.md"])
+    }
+
+    @Test("Close button hides a pinned Capture Panel and keeps its Active Note")
+    func closeButtonHidesCapturePanel() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let active = fx.makeController()
+        let panelController = CapturePanelController(preferences: fx.preferences, activeNoteController: active)
+        panelController.isPinned = true
+        panelController.show()
+        active.editorTextDidChange("# Keep")
+
+        panelController.headerView.closeButton.performClick(nil)
+
+        #expect(!panelController.isVisible)
+        #expect(panelController.isPinned)
+        #expect(active.text == "# Keep")
+        #expect(try fx.files() == ["Keep.md"])
+    }
+
+    // MARK: Header dragging
+
+    private final class DragSpyWindow: NSWindow {
+        var dragCount = 0
+        override func performDrag(with event: NSEvent) { dragCount += 1 }
+    }
+
+    @Test("Pressing the header title drags the window; only a double-click edits the title")
+    func headerTitleDragsWindow() throws {
+        let window = DragSpyWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 100),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        let header = CapturePanelHeaderView(frame: .zero)
+        let content = try #require(window.contentView)
+        content.addSubview(header)
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: content.topAnchor),
+            header.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: content.trailingAnchor)
+        ])
+        content.layoutSubtreeIfNeeded()
+        // A window delivers mouse events only while it is on screen.
+        window.alphaValue = 0
+        window.orderFrontRegardless()
+        defer { window.close() }
+        let field = header.titleField
+        // Focus starts in the Note editor, as it does in the app.
+        let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 560, height: 40))
+        content.addSubview(editor)
+        window.makeFirstResponder(editor)
+        #expect(field.currentEditor() == nil)
+        func press(clickCount: Int) throws {
+            let event = try #require(NSEvent.mouseEvent(
+                with: .leftMouseDown,
+                location: field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil),
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: clickCount,
+                pressure: 1
+            ))
+            // Through the window, which gives the clicked view focus before its mouseDown.
+            window.sendEvent(event)
+        }
+
+        try press(clickCount: 1)
+        #expect(window.dragCount == 1)
+        #expect(field.currentEditor() == nil)
+
+        try press(clickCount: 2)
+        #expect(window.dragCount == 1)
+        #expect(field.currentEditor() != nil)
+    }
+
     // MARK: Translucency
 
     @Test("Windows set to fade use the inactive opacity only while not key")
