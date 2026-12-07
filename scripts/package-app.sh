@@ -6,7 +6,7 @@ set -euo pipefail
 # Optional environment:
 #   VERSION                X.Y.Z written to Info.plist (default: 1.0.0)
 #   SPARKLE_PUBLIC_ED_KEY  Turns on auto-update. Without it the app never checks for updates.
-#   SPARKLE_FEED_URL       Appcast URL (default: the public releases repository)
+#   SPARKLE_FEED_URL       Appcast URL (default: this repository's latest release)
 #   CODESIGN_IDENTITY      Developer ID identity (default: "-", ad-hoc)
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,7 +14,7 @@ cd "$ROOT_DIR"
 
 VERSION="${VERSION:-1.0.0}"
 SPARKLE_PUBLIC_ED_KEY="${SPARKLE_PUBLIC_ED_KEY:-}"
-SPARKLE_FEED_URL="${SPARKLE_FEED_URL:-https://github.com/oyatmin1031/jot-note-releases/releases/latest/download/appcast.xml}"
+SPARKLE_FEED_URL="${SPARKLE_FEED_URL:-https://github.com/oyatmin1031/jot-note/releases/latest/download/appcast.xml}"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
 
 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -48,13 +48,15 @@ APP_DIR="$ROOT_DIR/dist/JotNote.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 FRAMEWORKS_DIR="$CONTENTS_DIR/Frameworks"
+RESOURCES_DIR="$CONTENTS_DIR/Resources"
 SPARKLE="$FRAMEWORKS_DIR/Sparkle.framework"
 
 rm -rf "$APP_DIR"
-mkdir -p "$MACOS_DIR" "$FRAMEWORKS_DIR"
+mkdir -p "$MACOS_DIR" "$FRAMEWORKS_DIR" "$RESOURCES_DIR"
 
 cp "$BINARY" "$MACOS_DIR/JotNote"
 chmod +x "$MACOS_DIR/JotNote"
+cp THIRD_PARTY_LICENSES.txt "$RESOURCES_DIR/"
 
 # ditto keeps the framework's symlinks. Only sandboxed apps use Sparkle's XPC services.
 ditto "$BIN_PATH/Sparkle.framework" "$SPARKLE"

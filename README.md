@@ -89,3 +89,7 @@ swift test
 | `Tests/JotNoteCoreTests` | 테스트 |
 | [`GLOSSARY.md`](GLOSSARY.md) | 용어 정의 |
 | [`docs/adr`](docs/adr) | 설계 결정 기록 |
+
+## 오픈 소스 고지
+
+자동 업데이트에 [Sparkle](https://github.com/sparkle-project/Sparkle)을, 테마에 [Catppuccin](https://github.com/catppuccin/catppuccin)과 [Flexoki](https://github.com/kepano/flexoki)의 색상을 사용한다. 라이선스 전문은 [`THIRD_PARTY_LICENSES.txt`](THIRD_PARTY_LICENSES.txt)에 있다.

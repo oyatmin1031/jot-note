@@ -43,3 +43,4 @@ The agent can write the code and workflows without these, but the first real rel
 - Implemented on `feat/release-auto-update`, based on `feat/jot-note-v1`.
 - Verified locally with an isolated bundle ID, a throwaway key, and a local feed: an ad-hoc signed 1.0.0 updated to 1.0.10 both silently on quit and through `Install Update` with relaunch, `applicationWillTerminate` ran first, a modified archive was rejected, and a private key that does not match the app stops the appcast script.
 - Unchecked criteria need GitHub: the workflows have not run yet, and Developer ID signing and notarization need the Apple secrets. Releases are built for Apple silicon only.
+- Changed on 2026-12-07: releases are published in this repository once it is public, instead of a separate `jot-note-releases` repository. This replaces the "Public releases repository" and "Feed URL" decisions; `RELEASES_REPO_TOKEN` is no longer needed.
