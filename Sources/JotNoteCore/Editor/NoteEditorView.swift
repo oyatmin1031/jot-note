@@ -125,6 +125,13 @@ open class NoteEditorView: NSTextView {
         }
     }
 
+    /// Forgets undo and redo steps once the text they were recorded against is replaced. Replaying them on other
+    /// text raises a range exception that leaves the window's undo manager stuck, so undo stops working.
+    public func clearUndoHistory() {
+        breakUndoCoalescing()
+        undoManager?.removeAllActions()
+    }
+
     open override func cancelOperation(_ sender: Any?) {
         if hasMarkedText() {
             inputContext?.discardMarkedText()

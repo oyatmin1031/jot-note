@@ -78,6 +78,7 @@ public final class NoteEditorBinding {
     }
 
     private func applyProgrammaticEditorText(_ text: String) {
+        editorView.clearUndoHistory()
         guard editorView.string != text else { return }
         isApplyingProgrammaticTextUpdate = true
         editorView.string = text
