@@ -131,8 +131,12 @@ public protocol LivePreviewExtension: AnyObject {
     )
 
     func updateTheme(_ theme: AppTheme)
+
+    /// The caret or selection itself, for inline content that shows its source only when touched.
+    func updateCaretRange(_ caretRange: NSRange)
 }
 
 public extension LivePreviewExtension {
     func updateTheme(_ theme: AppTheme) {}
+    func updateCaretRange(_ caretRange: NSRange) {}
 }

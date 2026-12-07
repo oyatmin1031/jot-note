@@ -277,6 +277,29 @@ struct LatexMathTests {
         #expect(storage.attribute(.jotMathExpression, at: inlineMathRange.location, effectiveRange: nil) == nil)
     }
 
+    @Test("Inline math stays rendered while typing elsewhere on its line")
+    func inlineMathRevealsOnlyWhenTouched() throws {
+        let (_, editor) = NoteEditorView.makeScrollView()
+        let text = "- 값은 $e^{10.82} \\approx 50257$가 된다. $e$ 끝"
+        editor.string = text
+        let storage = try #require(editor.textStorage)
+        let nsText = text as NSString
+        let first = nsText.range(of: "$e^").location
+        let second = nsText.range(of: "$e$").location
+        func isRendered(_ location: Int) -> Bool {
+            storage.attribute(.jotMathExpression, at: location, effectiveRange: nil) != nil
+        }
+
+        editor.setSelectedRange(NSRange(location: nsText.length, length: 0))
+        #expect(isRendered(first))
+        #expect(isRendered(second))
+
+        editor.setSelectedRange(NSRange(location: second + 1, length: 0))
+        #expect(isRendered(first))
+        #expect(!isRendered(second))
+        #expect(editor.string == text)
+    }
+
     @Test("Handles Korean Hangul, emoji UTF-16 offsets, underscores inside math, and blackboard bold")
     func unicodeAndUnderscoresInsideMath() throws {
         let (_, editor) = NoteEditorView.makeScrollView(fontSize: 15)

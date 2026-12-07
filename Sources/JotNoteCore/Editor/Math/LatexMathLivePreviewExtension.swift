@@ -39,11 +39,16 @@ public final class JotMathExpressionAttribute: NSObject, @unchecked Sendable {
 public final class LatexMathLivePreviewExtension: LivePreviewExtension {
     private var hadMathAttributesInLastPass = false
     private var theme: AppTheme = .system
+    private var caretRange: NSRange?
 
     public init() {}
 
     public func updateTheme(_ theme: AppTheme) {
         self.theme = theme
+    }
+
+    public func updateCaretRange(_ caretRange: NSRange) {
+        self.caretRange = caretRange
     }
 
     public func applyAdditionalPreview(
@@ -73,7 +78,10 @@ public final class LatexMathLivePreviewExtension: LivePreviewExtension {
         for span in spans {
             guard NSMaxRange(span.fullRange) <= textStorage.length else { continue }
 
-            if LivePreviewStyler.isRangeActive(span.fullRange, activeRange: activeRange) {
+            // Math within a line shows its source only when the caret touches it, like bold or links; a block of its
+            // own does so for the whole line.
+            let revealRange = span.isStandaloneBlock ? activeRange : caretRange ?? activeRange
+            if LivePreviewStyler.isRangeActive(span.fullRange, activeRange: revealRange) {
                 // Ensure multi-line active math blocks reveal 100% raw LaTeX even if inner `_` or `*` was parsed as emphasis.
                 textStorage.addAttributes(
                     [

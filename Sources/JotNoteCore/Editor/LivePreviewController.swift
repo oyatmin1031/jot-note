@@ -74,6 +74,7 @@ public final class LivePreviewStyler {
 
         for ext in extensions {
             ext.updateTheme(theme)
+            ext.updateCaretRange(caretRange)
             ext.applyAdditionalPreview(
                 to: textStorage,
                 note: note,
