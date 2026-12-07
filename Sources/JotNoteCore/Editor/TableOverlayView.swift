@@ -322,8 +322,7 @@ public final class TableOverlayView: NSView {
                 let boldFont = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
                 mutable.addAttribute(.font, value: boldFont, range: span.contentRange)
             case .italic:
-                let italicFont = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
-                mutable.addAttribute(.font, value: italicFont, range: span.contentRange)
+                ItalicStyle.apply(to: mutable, in: span.contentRange)
             case .strikethrough:
                 mutable.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: span.contentRange)
             case .inlineCode:

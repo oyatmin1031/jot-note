@@ -128,6 +128,11 @@ public class NoteEditorPanel: NSPanel {
         return super.performKeyEquivalent(with: event)
     }
 
+    /// Runs the `NSTextFinder.Action` in the sender's tag on the editor, whichever view has focus.
+    @objc public func performEditorFindAction(_ sender: Any?) {
+        editorView.performTextFinderAction(sender)
+    }
+
     private func isZoomInKey(flags: NSEvent.ModifierFlags, chars: String?, keyCode: Int) -> Bool {
         if flags == [.command] {
             return chars == "=" || chars == "+" || keyCode == kVK_ANSI_Equal || keyCode == kVK_ANSI_KeypadPlus

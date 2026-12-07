@@ -527,6 +527,52 @@ open class NoteEditorView: NSTextView {
         super.insertBacktab(sender)
     }
 
+    // MARK: Formatting shortcuts
+
+    @objc public func toggleMarkdownBold(_ sender: Any?) {
+        toggleMarkdown(.bold)
+    }
+
+    @objc public func toggleMarkdownItalic(_ sender: Any?) {
+        toggleMarkdown(.italic)
+    }
+
+    @objc public func toggleMarkdownStrikethrough(_ sender: Any?) {
+        toggleMarkdown(.strikethrough)
+    }
+
+    @objc public func toggleMarkdownInlineCode(_ sender: Any?) {
+        toggleMarkdown(.inlineCode)
+    }
+
+    @objc public func insertMarkdownLink(_ sender: Any?) {
+        insertMarkdownLink(clipboardURL: { NSPasteboard.general.string(forType: .string) })
+    }
+
+    func insertMarkdownLink(clipboardURL: () -> String?) {
+        commitMarkedTextIfNeeded()
+        applyFormatting(MarkdownFormatting.link(in: string, selectedRange: selectedRange(), clipboardURL: clipboardURL))
+    }
+
+    private func toggleMarkdown(_ kind: MarkdownFormatting.Kind) {
+        commitMarkedTextIfNeeded()
+        applyFormatting(MarkdownFormatting.toggle(kind, in: string, selectedRange: selectedRange()))
+    }
+
+    private func applyFormatting(_ action: EditorErgonomics.EditAction?) {
+        guard let action else { return }
+        if action.replaceRange.length == 0, action.replacement.isEmpty {
+            setSelectedRange(action.newSelection)
+        } else {
+            // Keep the formatting its own undo step, apart from the typing around it.
+            breakUndoCoalescing()
+            autoPairingTracker.reset()
+            guard applyErgonomicsAction(action) else { return }
+            breakUndoCoalescing()
+        }
+        scrollRangeToVisible(selectedRange())
+    }
+
     private func applyErgonomicsAction(_ action: EditorErgonomics.EditAction) -> Bool {
         guard let storage = textStorage,
               shouldChangeText(in: action.replaceRange, replacementString: action.replacement) else {

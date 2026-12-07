@@ -808,6 +808,8 @@ public enum MarkdownNoteParser {
         }
 
         var j = contentStart
+        // Bold and italic share `*`/`_`, so a run of three may close both: track whether the other one is open inside.
+        var isOtherEmphasisOpen = false
         while j + length <= limit {
             if let skipTo = MarkdownCodeExclusion.skipEndIfExcluded(at: j, excluded: excluded) {
                 j = skipTo
@@ -817,13 +819,23 @@ public enum MarkdownNoteParser {
                 j += 2
                 continue
             }
+            if delimiter != 0x7E, utf16[j] == delimiter {
+                var runLength = 1
+                while j + runLength < limit, utf16[j + runLength] == delimiter { runLength += 1 }
+                let otherLength = 3 - length
+                if runLength == otherLength {
+                    isOtherEmphasisOpen.toggle()
+                    j += runLength
+                    continue
+                }
+                if runLength == 3, isOtherEmphasisOpen {
+                    isOtherEmphasisOpen = false
+                    j += otherLength
+                }
+            }
             if matchesDelimiter(utf16, at: j, delimiter: delimiter, length: length),
                j > contentStart,
                !isWhitespace(utf16[j - 1]) {
-                if length == 1, j + 1 < limit, utf16[j + 1] == delimiter {
-                    j += 1
-                    continue
-                }
                 let closeEnd = j + length
                 if requireWordBoundary, closeEnd < limit, isIdentifierChar(utf16[closeEnd]) {
                     j += 1

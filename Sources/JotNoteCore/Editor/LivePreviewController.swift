@@ -349,7 +349,7 @@ public final class LivePreviewStyler {
             addFontTrait(.boldFontMask, in: span.contentRange, of: textStorage)
             applyEmphasisColor(palette.bold, in: span.contentRange, of: textStorage, palette: palette)
         case .italic:
-            addFontTrait(.italicFontMask, in: span.contentRange, of: textStorage)
+            ItalicStyle.apply(to: textStorage, in: span.contentRange)
             applyEmphasisColor(palette.italic, in: span.contentRange, of: textStorage, palette: palette)
         case .strikethrough:
             textStorage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: span.contentRange)
