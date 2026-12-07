@@ -297,6 +297,45 @@ struct SettingsTests {
         #expect(actionLog == ["openPanel", "newNote", "openFolder", "settings", "quit"])
     }
 
+    @Test("Check for Updates appears only with an update feed, names a waiting update, and resets once handled")
+    func statusMenuCheckForUpdates() throws {
+        let preferences = InMemoryPreferencesStore()
+        let folderManager = NoteFolderManager(preferences: preferences)
+        let model = SettingsModel(
+            preferences: preferences,
+            folderManager: folderManager,
+            activeNoteController: NoteController(preferences: preferences, folderManager: folderManager),
+            hotkeyManager: GlobalHotkeyManager(registrar: SpyHotkeyRegistrar()) {},
+            launchAtLoginService: InMemoryLaunchAtLoginService(isEnabled: false),
+            folderPicker: { nil }
+        )
+        func makeMenu(onCheckForUpdates: (() -> Void)?) -> StatusMenuController {
+            StatusMenuController(
+                settingsModel: model,
+                onOpenCapturePanel: {},
+                onNewNote: {},
+                onOpenNoteFolder: {},
+                onOpenSettings: {},
+                onCheckForUpdates: onCheckForUpdates,
+                onQuit: {}
+            )
+        }
+
+        #expect(makeMenu(onCheckForUpdates: nil).checkForUpdatesMenuItem == nil)
+
+        var checks = 0
+        let menuController = makeMenu { checks += 1 }
+        let item = try #require(menuController.menu.item(withTitle: "Check for Updates..."))
+
+        menuController.setAvailableUpdate(version: "1.2.0")
+        #expect(item.title == "Update to 1.2.0...")
+        _ = item.target?.perform(item.action, with: item)
+        #expect(checks == 1)
+
+        menuController.setAvailableUpdate(version: nil)
+        #expect(item.title == "Check for Updates...")
+    }
+
     private final class SpyFileWatcher: NoteFileWatching {
         var watchedURLs: [URL] = []
         var stopWatchingCount = 0

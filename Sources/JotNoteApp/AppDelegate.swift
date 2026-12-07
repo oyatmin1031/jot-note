@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var settingsWindowController = SettingsWindowController(model: settingsModel)
     private var statusMenuController: StatusMenuController?
     private var statusItem: NSStatusItem?
+    private let updater = AppUpdater()
 
     override init() {
         let preferences = UserDefaultsPreferencesStore()
@@ -61,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupStatusItem()
         noteWindowManager.restoreWindows()
         hotkeyManager.register(preferences.globalShortcut)
+        updater?.start()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -157,10 +159,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onOpenSettings: { [weak self] in
                 self?.openSettings()
             },
+            onCheckForUpdates: updater.map { updater in
+                { updater.checkForUpdates() }
+            },
             onQuit: {
                 NSApp.terminate(nil)
             }
         )
+        updater?.onAvailableVersionChanged = { [weak menuController] version in
+            menuController?.setAvailableUpdate(version: version)
+        }
         menuController.attach(to: item)
         self.statusMenuController = menuController
         self.statusItem = item

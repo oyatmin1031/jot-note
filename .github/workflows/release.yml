@@ -1,0 +1,131 @@
+# Pushing a vX.Y.Z tag builds JotNote.app and publishes it to the public releases repository.
+#
+# Required: variable SPARKLE_PUBLIC_ED_KEY, secrets SPARKLE_PRIVATE_KEY and RELEASES_REPO_TOKEN.
+# Optional (Developer ID signing and notarization; set all five or none):
+#   APPLE_CERTIFICATE_P12 (base64), APPLE_CERTIFICATE_PASSWORD,
+#   APPLE_API_KEY_P8, APPLE_API_KEY_ID, APPLE_API_ISSUER_ID.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+env:
+  RELEASES_REPO: oyatmin1031/jot-note-releases
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check configuration and version
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+          SPARKLE_PUBLIC_ED_KEY: ${{ vars.SPARKLE_PUBLIC_ED_KEY }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          for name in GH_TOKEN SPARKLE_PUBLIC_ED_KEY SPARKLE_PRIVATE_KEY; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::$name is not configured"
+              exit 1
+            fi
+          done
+
+          version="${GITHUB_REF_NAME#v}"
+          # Installed apps follow the latest release, so it must never move backwards.
+          latest="$(gh release list --repo "$RELEASES_REPO" --exclude-drafts --exclude-pre-releases \
+            --limit 100 --json tagName --jq '.[].tagName' | sed 's/^v//' | sort -V | tail -n 1)"
+          if [[ -n "$latest" && "$(printf '%s\n' "$latest" "$version" | sort -V | tail -n 1)" == "$latest" ]]; then
+            echo "::error::$version is not newer than the published $latest"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: swift test
+
+      - name: Import Developer ID certificate
+        env:
+          P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          if [[ -z "$P12$P12_PASSWORD$API_KEY_P8$API_KEY_ID$API_ISSUER_ID" ]]; then
+            echo "::warning::No Apple secrets: this release is ad-hoc signed and not notarized"
+            exit 0
+          fi
+          for name in P12 P12_PASSWORD API_KEY_P8 API_KEY_ID API_ISSUER_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Apple signing is only partly configured: $name is missing"
+              exit 1
+            fi
+          done
+
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(uuidgen)"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')"
+          if [[ -z "$identity" ]]; then
+            echo "::error::The certificate is not a valid Developer ID Application certificate"
+            exit 1
+          fi
+          echo "CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      - name: Package
+        env:
+          SPARKLE_PUBLIC_ED_KEY: ${{ vars.SPARKLE_PUBLIC_ED_KEY }}
+        run: scripts/package-app.sh
+
+      - name: Notarize
+        if: env.CODESIGN_IDENTITY != ''
+        env:
+          API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          printf '%s' "$API_KEY_P8" > "$RUNNER_TEMP/api-key.p8"
+          ditto -c -k --keepParent dist/JotNote.app "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --wait --timeout 30m \
+            --key "$RUNNER_TEMP/api-key.p8" --key-id "$API_KEY_ID" --issuer "$API_ISSUER_ID"
+          rm "$RUNNER_TEMP/api-key.p8"
+          xcrun stapler staple dist/JotNote.app
+
+      - name: Create signed appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: scripts/make-appcast.sh "https://github.com/$RELEASES_REPO/releases/download/$GITHUB_REF_NAME/"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+        run: |
+          {
+            echo "Unzip, move JotNote.app to the Applications folder, and open it. Requires macOS 14 or later on Apple silicon."
+            if [[ -z "${CODESIGN_IDENTITY:-}" ]]; then
+              echo
+              echo "This build is not notarized by Apple. If macOS blocks the first launch, open System Settings > Privacy & Security and choose Open Anyway."
+            fi
+          } > "$RUNNER_TEMP/notes.md"
+          # gh uploads every file to a draft before publishing, so the live feed never points to a missing file.
+          gh release create "$GITHUB_REF_NAME" dist/release/JotNote-*.zip dist/release/appcast.xml \
+            --repo "$RELEASES_REPO" --title "Jot Note $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest

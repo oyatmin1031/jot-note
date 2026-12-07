@@ -1,8 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Usage: scripts/package-app.sh [--debug]
+#
+# Optional environment:
+#   VERSION                X.Y.Z written to Info.plist (default: 1.0.0)
+#   SPARKLE_PUBLIC_ED_KEY  Turns on auto-update. Without it the app never checks for updates.
+#   SPARKLE_FEED_URL       Appcast URL (default: the public releases repository)
+#   CODESIGN_IDENTITY      Developer ID identity (default: "-", ad-hoc)
+
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
+
+VERSION="${VERSION:-1.0.0}"
+SPARKLE_PUBLIC_ED_KEY="${SPARKLE_PUBLIC_ED_KEY:-}"
+SPARKLE_FEED_URL="${SPARKLE_FEED_URL:-https://github.com/oyatmin1031/jot-note-releases/releases/latest/download/appcast.xml}"
+CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
+
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "error: VERSION must look like 1.2.3, got '$VERSION'" >&2
+    exit 1
+fi
 
 CONFIG="release"
 if [[ "${1:-}" == "--debug" ]]; then
@@ -29,14 +47,20 @@ fi
 APP_DIR="$ROOT_DIR/dist/JotNote.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
+FRAMEWORKS_DIR="$CONTENTS_DIR/Frameworks"
+SPARKLE="$FRAMEWORKS_DIR/Sparkle.framework"
 
 rm -rf "$APP_DIR"
-mkdir -p "$MACOS_DIR"
+mkdir -p "$MACOS_DIR" "$FRAMEWORKS_DIR"
 
 cp "$BINARY" "$MACOS_DIR/JotNote"
 chmod +x "$MACOS_DIR/JotNote"
 
-cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
+# ditto keeps the framework's symlinks. Only sandboxed apps use Sparkle's XPC services.
+ditto "$BIN_PATH/Sparkle.framework" "$SPARKLE"
+rm -rf "$SPARKLE/XPCServices" "$SPARKLE/Versions/B/XPCServices"
+
+cat > "$CONTENTS_DIR/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -56,9 +80,9 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>$VERSION</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>$VERSION</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -69,8 +93,24 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-if command -v codesign >/dev/null 2>&1; then
-    codesign --force --deep --sign - "$APP_DIR"
+if [[ -n "$SPARKLE_PUBLIC_ED_KEY" ]]; then
+    plutil -insert SUFeedURL -string "$SPARKLE_FEED_URL" "$CONTENTS_DIR/Info.plist"
+    plutil -insert SUPublicEDKey -string "$SPARKLE_PUBLIC_ED_KEY" "$CONTENTS_DIR/Info.plist"
+    plutil -insert SUEnableAutomaticChecks -bool YES "$CONTENTS_DIR/Info.plist"
 fi
+
+SIGN_ARGS=(--force --sign "$CODESIGN_IDENTITY")
+if [[ "$CODESIGN_IDENTITY" != "-" ]]; then
+    # Notarization needs the hardened runtime. An ad-hoc app must not use it:
+    # library validation would then refuse to load Sparkle.framework.
+    SIGN_ARGS+=(--options runtime --timestamp)
+fi
+
+# Sign nested code from the inside out.
+codesign "${SIGN_ARGS[@]}" "$SPARKLE/Versions/B/Autoupdate"
+codesign "${SIGN_ARGS[@]}" "$SPARKLE/Versions/B/Updater.app"
+codesign "${SIGN_ARGS[@]}" "$SPARKLE"
+codesign "${SIGN_ARGS[@]}" "$APP_DIR"
+codesign --verify --deep --strict "$APP_DIR"
 
 echo "Packaged $APP_DIR ($CONFIG)"

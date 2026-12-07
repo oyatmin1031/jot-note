@@ -7,6 +7,8 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
     public let menu: NSMenu
     public private(set) var openCapturePanelMenuItem: NSMenuItem?
     public private(set) var launchAtLoginMenuItem: NSMenuItem?
+    /// `nil` when the app was packaged without an update feed.
+    public private(set) var checkForUpdatesMenuItem: NSMenuItem?
 
     private weak var statusItem: NSStatusItem?
     private let settingsModel: SettingsModel
@@ -20,6 +22,7 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
     private var noteWindowsAnchor: NSMenuItem?
     private let onOpenNoteFolder: () -> Void
     private let onOpenSettings: () -> Void
+    private let onCheckForUpdates: (() -> Void)?
     private let onQuit: () -> Void
     private var cancellables: Set<AnyCancellable> = []
 
@@ -33,6 +36,7 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
         onShowNoteWindow: @escaping (Int) -> Void = { _ in },
         onOpenNoteFolder: @escaping () -> Void,
         onOpenSettings: @escaping () -> Void,
+        onCheckForUpdates: (() -> Void)? = nil,
         onQuit: @escaping () -> Void
     ) {
         self.settingsModel = settingsModel
@@ -44,6 +48,7 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
         self.onShowNoteWindow = onShowNoteWindow
         self.onOpenNoteFolder = onOpenNoteFolder
         self.onOpenSettings = onOpenSettings
+        self.onCheckForUpdates = onCheckForUpdates
         self.onQuit = onQuit
         self.menu = NSMenu()
         super.init()
@@ -66,6 +71,17 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
         applyShortcut(settingsModel.globalShortcut)
         applyLaunchAtLogin(settingsModel.isLaunchAtLoginEnabled)
     }
+
+    /// Shows a dot beside the menu bar icon and names the version in the menu while an update is waiting.
+    public func setAvailableUpdate(version: String?) {
+        guard let checkForUpdatesMenuItem else { return }
+        checkForUpdatesMenuItem.title = version.map { "Update to \($0)..." } ?? Self.checkForUpdatesTitle
+        statusItem?.length = version == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
+        statusItem?.button?.imagePosition = version == nil ? .imageOnly : .imageLeading
+        statusItem?.button?.title = version == nil ? "" : "•"
+    }
+
+    private static let checkForUpdatesTitle = "Check for Updates..."
 
     public func menuWillOpen(_ menu: NSMenu) {
         settingsModel.refresh()
@@ -189,6 +205,17 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(launchItem)
         launchAtLoginMenuItem = launchItem
 
+        if onCheckForUpdates != nil {
+            let updatesItem = makeMenuItem(
+                title: Self.checkForUpdatesTitle,
+                action: #selector(handleCheckForUpdates),
+                keyEquivalent: "",
+                modifiers: []
+            )
+            menu.addItem(updatesItem)
+            checkForUpdatesMenuItem = updatesItem
+        }
+
         menu.addItem(.separator())
 
         menu.addItem(makeMenuItem(
@@ -242,6 +269,10 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
     @objc private func handleToggleLaunchAtLogin() {
         settingsModel.toggleLaunchAtLogin()
         refreshMenuState()
+    }
+
+    @objc private func handleCheckForUpdates() {
+        onCheckForUpdates?()
     }
 
     @objc private func handleQuit() {

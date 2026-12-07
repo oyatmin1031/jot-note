@@ -16,6 +16,9 @@ let package = Package(
             targets: ["JotNoteApp"]
         )
     ],
+    dependencies: [
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.1")
+    ],
     targets: [
         .target(
             name: "JotNoteCore",
@@ -23,8 +26,15 @@ let package = Package(
         ),
         .executableTarget(
             name: "JotNoteApp",
-            dependencies: ["JotNoteCore"],
-            path: "Sources/JotNoteApp"
+            dependencies: [
+                "JotNoteCore",
+                .product(name: "Sparkle", package: "Sparkle")
+            ],
+            path: "Sources/JotNoteApp",
+            linkerSettings: [
+                // The packaged app loads Sparkle.framework from Contents/Frameworks.
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
+            ]
         ),
         .testTarget(
             name: "JotNoteCoreTests",
