@@ -733,6 +733,13 @@ open class NoteEditorView: NSTextView {
             ]
         }
 
+        // Without this AppKit draws every link in its own blue, whatever color the text has.
+        linkTextAttributes = [
+            .foregroundColor: palette.link,
+            .underlineStyle: NSUnderlineStyle.single.rawValue,
+            .cursor: NSCursor.pointingHand
+        ]
+
         // AppKit's default marked-text style is system `textColor` on a yellow box, which renders
         // in-progress Hangul composition nearly invisible (white-on-yellow under dark appearances).
         markedTextAttributes = [

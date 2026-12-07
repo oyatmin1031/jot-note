@@ -5,6 +5,7 @@ import AppKit
 @MainActor
 public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     public var theme: AppTheme = .system
+    private let opaqueEdges = NSMapTable<NSImage, NSNumber>.weakToStrongObjects()
 
     public override init() {
         super.init()
@@ -417,6 +418,14 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
                 return
             }
             let drawRect = containerRect.offsetBy(dx: origin.x, dy: origin.y)
+            // Cut-out artwork such as logos has no visible edge to round or outline.
+            let hasFrame = hasOpaqueEdges(image)
+            let radius = min(6, min(drawRect.width, drawRect.height) / 4)
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            if hasFrame {
+                NSBezierPath(roundedRect: drawRect, xRadius: radius, yRadius: radius).addClip()
+            }
             image.draw(
                 in: drawRect,
                 from: .zero,
@@ -425,7 +434,44 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
                 respectFlipped: true,
                 hints: nil
             )
+            if hasFrame {
+                let isDark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                NSColor(white: isDark ? 1 : 0, alpha: 0.1).setStroke()
+                let outline = NSBezierPath(
+                    roundedRect: drawRect.insetBy(dx: 0.5, dy: 0.5),
+                    xRadius: radius - 0.5,
+                    yRadius: radius - 0.5
+                )
+                outline.lineWidth = 1
+                outline.stroke()
+            }
         }
+    }
+
+    /// Whether the image is opaque all along its border, judged from a small thumbnail and remembered per image.
+    private func hasOpaqueEdges(_ image: NSImage) -> Bool {
+        if let known = opaqueEdges.object(forKey: image) {
+            return known.boolValue
+        }
+        let side = 16
+        guard let thumbnail = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ), let context = NSGraphicsContext(bitmapImageRep: thumbnail) else {
+            return false
+        }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        image.draw(in: NSRect(x: 0, y: 0, width: side, height: side), from: .zero, operation: .copy, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+
+        let isOpaque = (0..<side).allSatisfy { i in
+            [(i, 0), (i, side - 1), (0, i), (side - 1, i)].allSatisfy { x, y in
+                (thumbnail.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.98
+            }
+        }
+        opaqueEdges.setObject(NSNumber(value: isOpaque), forKey: image)
+        return isOpaque
     }
 
     private func drawMathExpressions(in storage: NSTextStorage, charRange: NSRange, origin: NSPoint) {
