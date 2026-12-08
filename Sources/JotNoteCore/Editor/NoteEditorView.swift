@@ -251,12 +251,19 @@ open class NoteEditorView: NSTextView {
 
     /// Runs live-preview styling only when IME composition is inactive (`hasMarkedText() == false`).
     public func requestLivePreviewPassIfAllowed() {
+        redrawEverything()
         guard !hasMarkedText(), !isApplyingLivePreview else { return }
         isApplyingLivePreview = true
         defer { isApplyingLivePreview = false }
         livePreviewController.applyIfAllowed(to: self)
         tableFootnoteExtension?.syncTableOverlayFrames()
         onLivePreviewPassRequested?(self)
+    }
+
+    /// When the text gets shorter, AppKit asks to clear the space below it `textContainerInset.height` too low. Nothing
+    /// else erases that strip because the editor has no background, so a slice of the old last line would stay visible.
+    private func redrawEverything() {
+        needsDisplay = true
     }
 
     open override func layout() {
@@ -694,6 +701,7 @@ open class NoteEditorView: NSTextView {
         let newFont = EditorFonts.body(size: clamped)
         font = newFont
         livePreviewController.baseFontSize = clamped
+        redrawEverything()
 
         if !hasMarkedText(), !isApplyingLivePreview, let storage = textStorage, storage.length > 0 {
             isApplyingLivePreview = true
@@ -712,7 +720,6 @@ open class NoteEditorView: NSTextView {
     public func applyEditorFonts(_ fonts: EditorFontSelection) {
         EditorFonts.selection = fonts
         applyEditorFontSize(livePreviewController.baseFontSize)
-        needsDisplay = true
     }
 
     /// Applies `theme` to editor colors, caret, selection, layout manager, and live preview without mutating backing Markdown.
@@ -754,7 +761,6 @@ open class NoteEditorView: NSTextView {
         typingAttributes = attributes
 
         requestLivePreviewPassIfAllowed()
-        needsDisplay = true
     }
 
     private func configureEditorDefaults() {
