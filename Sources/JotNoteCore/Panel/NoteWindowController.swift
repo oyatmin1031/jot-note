@@ -14,6 +14,7 @@ public final class NoteWindowController: NSObject, NSWindowDelegate {
     /// Note Title or save status changed (for the menu bar window list).
     public var onStateChanged: ((NoteWindowController) -> Void)?
     public var onDidClose: ((NoteWindowController) -> Void)?
+    public var onDidBecomeKey: ((NoteWindowController) -> Void)?
     public var onNewNoteWindowRequested: (() -> Void)?
     public var onOpenNoteRequested: ((NoteWindowController) -> Void)?
     public var onZoomIn: (() -> Void)?
@@ -137,6 +138,10 @@ public final class NoteWindowController: NSObject, NSWindowDelegate {
 
     public func windowWillClose(_ notification: Notification) {
         onDidClose?(self)
+    }
+
+    public func windowDidBecomeKey(_ notification: Notification) {
+        onDidBecomeKey?(self)
     }
 
     public func windowDidMove(_ notification: Notification) {

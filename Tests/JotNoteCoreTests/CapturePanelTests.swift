@@ -97,6 +97,28 @@ struct CapturePanelTests {
         #expect(prefs.capturePanelFrame == controller.panel.frame)
     }
 
+    @Test("Hiding focuses a remaining Jot Note window instead of the previous app when one is open", arguments: [false, true])
+    func hideFocusesRemainingWindow(hasRemainingWindow: Bool) {
+        let focus = SpyWorkspaceFocusAdapter()
+        let controller = CapturePanelController(
+            preferences: InMemoryPreferencesStore(),
+            workspaceFocus: focus,
+            screenProvider: { (CGRect(x: 0, y: 0, width: 1440, height: 900), [CGRect(x: 0, y: 0, width: 1440, height: 900)]) }
+        )
+        var focusRequests = 0
+        controller.focusRemainingWindow = {
+            focusRequests += 1
+            return hasRemainingWindow
+        }
+
+        controller.show()
+        controller.closeNote()
+
+        #expect(!controller.isVisible)
+        #expect(focusRequests == 1)
+        #expect(focus.activatedPIDs == (hasRemainingWindow ? [] : [4242]))
+    }
+
     @Test("Esc hides panel and restores previous app unless IME marked text is active")
     func escapeHidesPanelRespectingIME() {
         let prefs = InMemoryPreferencesStore()

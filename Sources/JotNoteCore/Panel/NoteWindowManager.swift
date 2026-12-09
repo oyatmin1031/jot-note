@@ -31,6 +31,8 @@ public final class NoteWindowManager {
     private let presentMessage: MessagePresenter
     private let screenFrameProvider: () -> CGRect
     private var isPersistenceSuspended = false
+    /// Note Windows in the order they last became key, most recent last.
+    private var recentlyFocused: [NoteWindowController] = []
 
     public init(
         preferences: PreferencesStore,
@@ -155,6 +157,14 @@ public final class NoteWindowManager {
         }
     }
 
+    /// Focuses the visible Note Window used most recently, if any, and returns it.
+    @discardableResult
+    public func focusMostRecentWindow() -> NoteWindowController? {
+        let mostRecent = recentlyFocused.last { $0.window.isVisible } ?? windows.last { $0.window.isVisible }
+        mostRecent?.show()
+        return mostRecent
+    }
+
     /// Flushes every Note Window and keeps their records for restore (app termination).
     public func flushForTermination() {
         // Flush first so windows whose first edit was still pending get a file path in their record.
@@ -171,6 +181,7 @@ public final class NoteWindowManager {
             controller.close()
         }
         windows.removeAll()
+        recentlyFocused.removeAll()
         persistRecords()
         onWindowsChanged?()
     }
@@ -215,6 +226,10 @@ public final class NoteWindowManager {
         controller.onRecordChanged = { [weak self] _ in self?.persistRecords() }
         controller.onStateChanged = { [weak self] _ in self?.onWindowsChanged?() }
         controller.onDidClose = { [weak self] closed in self?.handleClosed(closed) }
+        controller.onDidBecomeKey = { [weak self] focused in
+            self?.recentlyFocused.removeAll { $0 === focused }
+            self?.recentlyFocused.append(focused)
+        }
         controller.onNewNoteWindowRequested = { [weak self] in self?.newNoteWindow() }
         controller.onOpenNoteRequested = { [weak self] requester in self?.presentOpenPanel(requester: requester) }
         controller.onZoomIn = { [weak self] in self?.onZoomIn?() }
@@ -230,12 +245,14 @@ public final class NoteWindowManager {
 
     private func handleClosed(_ controller: NoteWindowController) {
         windows.removeAll { $0 === controller }
+        recentlyFocused.removeAll { $0 === controller }
         persistRecords()
         onWindowsChanged?()
     }
 
     private func discard(_ controller: NoteWindowController) {
         windows.removeAll { $0 === controller }
+        recentlyFocused.removeAll { $0 === controller }
         controller.window.orderOut(nil)
         persistRecords()
         onWindowsChanged?()

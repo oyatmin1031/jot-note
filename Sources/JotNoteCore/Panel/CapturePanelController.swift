@@ -49,6 +49,9 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
 
     public var onNewNoteRequested: (() -> Void)?
     public var onPanelWillHide: (() -> Void)?
+    /// Called after the panel hides. Returns true when it focused another open Jot Note window; the previous app is
+    /// then not brought back, because its windows would cover the Note Windows the user was working with.
+    public var focusRemainingWindow: (() -> Bool)?
     public var onOpenNoteFolderRequested: (() -> Void)?
     public var onOpenSettingsRequested: (() -> Void)?
     public var onNewNoteWindowRequested: (() -> Void)?
@@ -153,7 +156,7 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
 
         let pidToRestore = previousApplicationPID
         previousApplicationPID = nil
-        if restorePreviousApp, let pidToRestore {
+        if restorePreviousApp, focusRemainingWindow?() != true, let pidToRestore {
             workspaceFocus.activateApplication(pid: pidToRestore)
         }
     }

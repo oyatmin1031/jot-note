@@ -93,6 +93,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsModel.onNoteFolderWillChange = { [weak self] in
             self?.noteWindowManager.closeAll()
         }
+        panelController.focusRemainingWindow = { [weak self] in
+            // Only while Jot Note is in front: otherwise hiding must not pull focus from the app the user is in.
+            NSApp.isActive && self?.noteWindowManager.focusMostRecentWindow() != nil
+        }
         panelController.onEditorFontSizeChanged = { [weak self] size in
             self?.noteWindowManager.applyEditorFontSize(size)
         }

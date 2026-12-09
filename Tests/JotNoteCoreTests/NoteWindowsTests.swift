@@ -409,6 +409,27 @@ struct NoteWindowsTests {
         #expect(try fx.files() == ["Final.md"])
     }
 
+    @Test("Focusing the most recent Note Window picks the visible one used most recently")
+    func focusMostRecentNoteWindow() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let manager = makeManager(fx)
+        #expect(manager.focusMostRecentWindow() == nil)
+
+        let first = manager.newNoteWindow()
+        let second = manager.newNoteWindow()
+        #expect(manager.focusMostRecentWindow() === second)
+
+        first.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: first.window))
+        #expect(manager.focusMostRecentWindow() === first)
+
+        first.window.orderOut(nil)
+        #expect(manager.focusMostRecentWindow() === second)
+
+        second.close()
+        #expect(manager.focusMostRecentWindow() == nil)
+    }
+
     @Test("Closing the Capture Panel's Note saves it and starts a fresh one", arguments: [false, true])
     func closingCapturePanelNote(usesShortcut: Bool) throws {
         let fx = try makeFixture()
