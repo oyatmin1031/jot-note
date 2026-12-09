@@ -97,6 +97,13 @@ struct CapturePanelTests {
         #expect(prefs.capturePanelFrame == controller.panel.frame)
     }
 
+    @Test("The Capture Panel becomes the main window, so showing it does not raise the last Note Window too")
+    func capturePanelCanBecomeMain() {
+        let controller = CapturePanelController(preferences: InMemoryPreferencesStore(), workspaceFocus: SpyWorkspaceFocusAdapter())
+        // Activating the app brings its key and main windows forward; a Note Window left as main would come along.
+        #expect(controller.panel.canBecomeMain)
+    }
+
     @Test("Hiding focuses a remaining Jot Note window instead of the previous app when one is open", arguments: [false, true])
     func hideFocusesRemainingWindow(hasRemainingWindow: Bool) {
         let focus = SpyWorkspaceFocusAdapter()
