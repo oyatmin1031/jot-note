@@ -261,15 +261,13 @@ public final class CapturePanel: NoteEditorPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     }
 
-    /// Activating the app brings its key and main windows forward. If the panel could not be main, the Note Window
-    /// used last would stay main and appear along with the panel.
     public override var canBecomeMain: Bool {
-        true
+        false
     }
 }
 
 /// Ordinary window holding one Note, separate from the Capture Panel: normal window level (unless pinned),
-/// never auto-hidden, never summoned by the global shortcut.
+/// never auto-hidden; the global shortcut only brings it forward along with the Capture Panel.
 @MainActor
 public final class NoteWindow: NoteEditorPanel {
     public init(

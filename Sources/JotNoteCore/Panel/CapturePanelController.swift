@@ -21,8 +21,10 @@ public final class SystemWorkspaceFocusAdapter: WorkspaceFocusAdapter {
         ProcessInfo.processInfo.processIdentifier
     }
 
+    /// Brings every open Jot Note window forward with the panel, so Note Windows left behind other apps come back too.
+    /// (`NSApp.activate` would raise only the key and main windows.)
     public func activateOwnApplication() {
-        NSApp.activate(ignoringOtherApps: true)
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
     }
 
     public func activateApplication(pid: pid_t) {
