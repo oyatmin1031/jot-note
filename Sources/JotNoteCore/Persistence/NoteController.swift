@@ -1,17 +1,5 @@
 import Foundation
 
-/// Why a file could not be opened as a Note.
-public enum NoteOpenError: Error, Equatable, LocalizedError {
-    case outsideNoteFolder
-
-    public var errorDescription: String? {
-        switch self {
-        case .outsideNoteFolder:
-            return "Only Markdown files inside the Note Folder can be opened."
-        }
-    }
-}
-
 /// Observable save state of a Note.
 public enum NoteSaveStatus: Equatable {
     case idle
@@ -168,13 +156,10 @@ public final class NoteController {
         emitState(reloadEditorText: true)
     }
 
-    /// Loads an existing Note file (which must be inside the Note Folder) into this controller,
+    /// Loads an existing Markdown file (anywhere on disk) into this controller,
     /// replacing the current Note after flushing it. Only an untitled Note can still take its H1 as its title.
     public func open(url: URL, isTitleExplicit explicit: Bool = true) throws {
         let candidateURL = url.standardizedFileURL
-        guard folderManager.contains(candidateURL) else {
-            throw NoteOpenError.outsideNoteFolder
-        }
         let loadedText = try folderManager.readNote(at: candidateURL)
         flush()
         autosaveScheduler.cancel()

@@ -91,10 +91,11 @@ public final class NoteFolderManager {
         return try resolveUniqueNoteURL(baseName: baseName, excluding: nil)
     }
 
-    /// Resolves a collision-free `.md` URL inside the Note Folder for `baseName`,
-    /// never treating `currentURL` (including case-only variants on APFS) as a collision.
+    /// Resolves a collision-free `.md` URL for `baseName`: next to `currentURL` when renaming (a Note stays in its own
+    /// folder, even outside the Note Folder), otherwise in the Note Folder. `currentURL` itself (including case-only
+    /// variants on APFS) is never a collision.
     public func resolveUniqueNoteURL(baseName: String, excluding currentURL: URL? = nil) throws -> URL {
-        let folderURL = try ensureNoteFolderExists()
+        let folderURL = try currentURL?.deletingLastPathComponent() ?? ensureNoteFolderExists()
         return uniqueNoteURL(baseName: baseName, in: folderURL, excluding: currentURL)
     }
 

@@ -204,7 +204,7 @@ struct NoteWindowsTests {
         #expect(fx.preferences.isActiveNoteTitleExplicit == false)
     }
 
-    @Test("Opening an existing file keeps its name; files outside the Note Folder are refused")
+    @Test("Opening an existing file keeps its name; files outside the Note Folder open too")
     func openExistingFile() throws {
         let fx = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fx.root) }
@@ -222,7 +222,31 @@ struct NoteWindowsTests {
 
         let outside = fx.root.appendingPathComponent("outside.md")
         try "x".write(to: outside, atomically: true, encoding: .utf8)
-        #expect(throws: NoteOpenError.outsideNoteFolder) { try controller.open(url: outside) }
+        try controller.open(url: outside)
+        #expect(controller.text == "x")
+        #expect(controller.noteURL == outside)
+    }
+
+    @Test("Renaming keeps a Note in its own folder, inside a subfolder or outside the Note Folder")
+    func renameStaysInOwnFolder() throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let subfolder = fx.folder.appendingPathComponent("Projects", isDirectory: true)
+        let outsideFolder = fx.root.appendingPathComponent("Elsewhere", isDirectory: true)
+        for (folder, name) in [(subfolder, "Draft.md"), (outsideFolder, "Other.md")] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent(name)
+            try "body".write(to: url, atomically: true, encoding: .utf8)
+            try "taken".write(to: folder.appendingPathComponent("Renamed.md"), atomically: true, encoding: .utf8)
+            let controller = fx.makeController()
+            try controller.open(url: url)
+
+            controller.setTitle("Renamed")
+
+            #expect(controller.noteURL == folder.appendingPathComponent("Renamed 2.md"))
+            #expect(try String(contentsOf: folder.appendingPathComponent("Renamed 2.md"), encoding: .utf8) == "body")
+        }
+        #expect(try fx.files().isEmpty)
     }
 
     // MARK: Note Windows
@@ -252,7 +276,7 @@ struct NoteWindowsTests {
         #expect(fx.preferences.noteWindowRecords.map(\.notePath) == [fx.folder.appendingPathComponent("Alpha.md").path])
     }
 
-    @Test("Opening reuses an untouched requester, focuses duplicates, defers to the Capture Panel, and refuses outside files")
+    @Test("Opening reuses an untouched requester, focuses duplicates, defers to the Capture Panel, and opens outside files")
     func openRules() throws {
         let fx = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fx.root) }
@@ -279,9 +303,14 @@ struct NoteWindowsTests {
 
         let outside = fx.root.appendingPathComponent("outside.md")
         try "x".write(to: outside, atomically: true, encoding: .utf8)
-        #expect(manager.openNote(at: outside) == nil)
-        #expect(messages.value.count == 1)
-        #expect(manager.windows.count == 1)
+        let outsideWindow = try #require(manager.openNote(at: outside))
+        #expect(outsideWindow.noteController.noteURL == outside)
+        #expect(messages.value.isEmpty)
+        #expect(manager.windows.count == 2)
+
+        let relaunched = makeManager(fx)
+        relaunched.restoreWindows()
+        #expect(relaunched.windows.compactMap(\.noteController.noteURL) == [noteURL, outside])
     }
 
     @Test("Detach moves the Active Note into a Note Window, fixing its H1 title, and starts a fresh Active Note")

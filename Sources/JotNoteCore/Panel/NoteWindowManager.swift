@@ -72,14 +72,9 @@ public final class NoteWindowManager {
     }
 
     /// Opens `url` in a Note Window, focusing the existing window (or the Capture Panel) if it is already open.
-    /// Files outside the Note Folder are refused with a message.
     @discardableResult
     public func openNote(at url: URL, reusing requester: NoteWindowController? = nil, isTitleExplicit: Bool = true) -> NoteWindowController? {
         let target = url.standardizedFileURL
-        guard folderManager.contains(target) else {
-            presentMessage(NoteOpenError.outsideNoteFolder.localizedDescription)
-            return nil
-        }
         if let activeURL = activeNoteURLProvider(), sameFile(activeURL, target) {
             onFocusCapturePanel?()
             return nil
@@ -140,7 +135,7 @@ public final class NoteWindowManager {
         for record in preferences.noteWindowRecords {
             guard let path = record.notePath else { continue }
             let url = URL(fileURLWithPath: path).standardizedFileURL
-            guard folderManager.contains(url), FileManager.default.fileExists(atPath: url.path),
+            guard FileManager.default.fileExists(atPath: url.path),
                   window(showing: url) == nil else { continue }
             let controller = makeWindow(
                 frame: record.frame,
