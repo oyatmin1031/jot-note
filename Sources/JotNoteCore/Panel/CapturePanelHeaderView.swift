@@ -14,6 +14,17 @@ final class NoteTitleField: NSTextField {
         currentEditor() == nil ? nil : super.hitTest(point)
     }
 
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        window?.invalidateCursorRects(for: self)
+        return accepted
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        window?.invalidateCursorRects(for: self)
+    }
+
     override func resetCursorRects() {
         if currentEditor() != nil {
             super.resetCursorRects()

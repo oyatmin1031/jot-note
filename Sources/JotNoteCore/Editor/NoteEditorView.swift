@@ -633,12 +633,36 @@ open class NoteEditorView: NSTextView {
         super.mouseDown(with: event)
     }
 
+    /// `NSTextView` shows the text cursor all over itself, even where a checkbox, an image or another view lies on top.
+    open override func cursorUpdate(with event: NSEvent) {
+        guard let panel = window as? NoteEditorPanel else { return super.cursorUpdate(with: event) }
+        panel.cursor(at: event.locationInWindow)?.set()
+    }
+
+    /// The cursor for what a click at `windowPoint` does: follow a link, press something, or place the caret.
+    func cursor(at windowPoint: NSPoint) -> NSCursor {
+        guard let storage = textStorage, let index = interactionCharacterIndex(atWindowPoint: windowPoint) else {
+            return .iBeam
+        }
+        func has(_ key: NSAttributedString.Key) -> Bool {
+            storage.attribute(key, at: index, effectiveRange: nil) != nil
+        }
+        if has(.jotCheckbox) || has(.jotImage) { return .arrow }
+        // A link being edited has no `.link`: clicking it places the caret.
+        if has(.link) || has(.jotFootnoteReference) { return .pointingHand }
+        return .iBeam
+    }
+
     public func interactionCharacterIndex(forMouseEvent event: NSEvent) -> Int? {
+        interactionCharacterIndex(atWindowPoint: event.locationInWindow)
+    }
+
+    private func interactionCharacterIndex(atWindowPoint windowPoint: NSPoint) -> Int? {
         guard let layoutManager, let textContainer, let storage = textStorage, storage.length > 0 else {
             return nil
         }
         layoutManager.ensureLayout(for: textContainer)
-        let viewPoint = convert(event.locationInWindow, from: nil)
+        let viewPoint = convert(windowPoint, from: nil)
         let origin = textContainerOrigin
         let containerPoint = NSPoint(x: viewPoint.x - origin.x, y: viewPoint.y - origin.y)
 

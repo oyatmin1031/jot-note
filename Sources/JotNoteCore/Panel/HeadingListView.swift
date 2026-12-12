@@ -54,10 +54,6 @@ final class HeadingListView: NSView, NSTextFieldDelegate, NSTableViewDataSource,
     /// Keeps clicks on the list's own background from reaching the views below.
     override func mouseDown(with event: NSEvent) {}
 
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .arrow)
-    }
-
     // MARK: Content
 
     func focusSearchField() {

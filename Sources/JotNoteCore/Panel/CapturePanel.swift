@@ -82,6 +82,39 @@ public class NoteEditorPanel: NSPanel {
         true
     }
 
+    public override func sendEvent(_ event: NSEvent) {
+        super.sendEvent(event)
+        if event.type == .mouseMoved {
+            updateCursor()
+        }
+    }
+
+    /// Shows the cursor for whatever is under the pointer now, also when that changed without the pointer moving.
+    private func updateCursor() {
+        guard isKeyWindow,
+              NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0) == windowNumber else { return }
+        cursor(at: mouseLocationOutsideOfEventStream)?.set()
+    }
+
+    /// The cursor for the topmost view at `windowPoint`, or `nil` along the edges, where AppKit shows resize cursors.
+    func cursor(at windowPoint: NSPoint) -> NSCursor? {
+        guard let contentView,
+              contentView.bounds.insetBy(dx: 5, dy: 5).contains(contentView.convert(windowPoint, from: nil)) else { return nil }
+        switch contentView.hitTest(contentView.superview?.convert(windowPoint, from: nil) ?? windowPoint) {
+        case let editor as NoteEditorView:
+            return editor.cursor(at: windowPoint)
+        case is TableOverlayView:
+            // Clicking a cell places the caret in it.
+            return .iBeam
+        case let field as NSTextField:
+            return field.isEditable ? .iBeam : .arrow
+        case let fieldEditor as NSTextView:
+            return fieldEditor.isEditable ? .iBeam : .arrow
+        default:
+            return .arrow
+        }
+    }
+
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let chars = event.charactersIgnoringModifiers?.lowercased()
@@ -174,6 +207,7 @@ public class NoteEditorPanel: NSPanel {
         ])
         contentView.layoutSubtreeIfNeeded()
         list.focusSearchField()
+        updateCursor()
     }
 
     private func closeHeadingList(returnsFocus: Bool = true) {
@@ -185,6 +219,7 @@ public class NoteEditorPanel: NSPanel {
             makeFirstResponder(editorView)
         }
         list.removeFromSuperview()
+        updateCursor()
     }
 
     private func isZoomInKey(flags: NSEvent.ModifierFlags, chars: String?, keyCode: Int) -> Bool {
@@ -202,6 +237,7 @@ public class NoteEditorPanel: NSPanel {
         titlebarAppearsTransparent = true
         isMovableByWindowBackground = false
         hidesOnDeactivate = false
+        acceptsMouseMovedEvents = true
         isReleasedWhenClosed = false
         appearance = nil
         minSize = CapturePanelLayout.minimumSize
