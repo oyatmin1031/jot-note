@@ -25,6 +25,7 @@ public enum EditorMainMenu {
         addItem("Find...", find, "f", to: editMenu).tag = NSTextFinder.Action.showFindInterface.rawValue
         addItem("Find Next", find, "g", to: editMenu).tag = NSTextFinder.Action.nextMatch.rawValue
         addItem("Find Previous", find, "g", [.command, .shift], to: editMenu).tag = NSTextFinder.Action.previousMatch.rawValue
+        addItem("Go to Heading...", #selector(NoteEditorPanel.toggleHeadingList(_:)), "r", to: editMenu)
         add(editMenu, to: mainMenu)
 
         let formatMenu = NSMenu(title: "Format")

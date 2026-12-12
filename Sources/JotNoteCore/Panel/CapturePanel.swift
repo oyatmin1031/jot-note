@@ -24,6 +24,8 @@ public class NoteEditorPanel: NSPanel {
     private let solidBackgroundView = NSView()
 
     public let role: NoteHeaderRole
+    /// The heading list while it is open.
+    private(set) var headingList: HeadingListView?
 
     /// When on, the window fades to `inactiveOpacity` whenever it is not the key window.
     public var isTranslucentWhenInactive = false {
@@ -71,6 +73,9 @@ public class NoteEditorPanel: NSPanel {
         configureSharedWindow()
         configureContentLayout()
         headerView.configure(role: role)
+        headerView.onToggleHeadingList = { [weak self] in self?.toggleHeadingList(nil) }
+        // The list's positions are only valid for the text it was made from.
+        editorView.onContentReplacedOrEdited = { [weak self] in self?.closeHeadingList() }
     }
 
     public override var canBecomeKey: Bool {
@@ -132,6 +137,54 @@ public class NoteEditorPanel: NSPanel {
     /// Runs the `NSTextFinder.Action` in the sender's tag on the editor, whichever view has focus.
     @objc public func performEditorFindAction(_ sender: Any?) {
         editorView.performTextFinderAction(sender)
+    }
+
+    /// Opens the list of headings to jump to, or closes it.
+    @objc public func toggleHeadingList(_ sender: Any?) {
+        guard headingList == nil else {
+            closeHeadingList()
+            return
+        }
+        guard let contentView else { return }
+        headerView.commitTitleEditing()
+        editorView.commitMarkedTextIfNeeded()
+        let list = HeadingListView(
+            outline: HeadingOutline(text: editorView.string),
+            caretLocation: editorView.selectedRange().location,
+            palette: editorView.currentTheme.palette
+        )
+        list.onChoose = { [weak self] heading in
+            self?.closeHeadingList()
+            self?.editorView.jump(to: heading)
+        }
+        list.onCancel = { [weak self] in self?.closeHeadingList() }
+        list.onFocusLost = { [weak self] in self?.closeHeadingList(returnsFocus: false) }
+        headingList = list
+        headerView.setHeadingListOpen(true)
+
+        contentView.addSubview(list)
+        let width = list.widthAnchor.constraint(equalToConstant: 300)
+        width.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            width,
+            list.topAnchor.constraint(equalTo: headerView.bottomAnchor, constant: 6),
+            list.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -10),
+            list.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor, constant: 10),
+            list.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -10)
+        ])
+        contentView.layoutSubtreeIfNeeded()
+        list.focusSearchField()
+    }
+
+    private func closeHeadingList(returnsFocus: Bool = true) {
+        guard let list = headingList else { return }
+        // Cleared first: moving focus ends editing in the search field, which asks to close again.
+        headingList = nil
+        headerView.setHeadingListOpen(false)
+        if returnsFocus {
+            makeFirstResponder(editorView)
+        }
+        list.removeFromSuperview()
     }
 
     private func isZoomInKey(flags: NSEvent.ModifierFlags, chars: String?, keyCode: Int) -> Bool {
@@ -197,6 +250,7 @@ public class NoteEditorPanel: NSPanel {
     }
 
     public func applyTheme(_ theme: AppTheme) {
+        closeHeadingList()
         let palette = theme.palette
         appearance = theme.preferredAppearance
         backgroundColor = palette.windowBackground

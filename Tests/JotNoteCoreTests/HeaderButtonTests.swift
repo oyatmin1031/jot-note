@@ -19,7 +19,7 @@ struct HeaderButtonTests {
             header.setPinned(isOn)
             header.setTranslucentWhenInactive(isOn)
             panel.contentView?.layoutSubtreeIfNeeded()
-            for button in [header.newNoteButton, header.detachButton, header.translucencyButton, header.pinButton] {
+            for button in [header.headingsButton, header.newNoteButton, header.detachButton, header.translucencyButton, header.pinButton] {
                 #expect(button.frame.size == HeaderButton.size)
             }
         }

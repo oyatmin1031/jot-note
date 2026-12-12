@@ -102,7 +102,7 @@ public enum NoteFilenameDeriver {
         ) != nil
     }
 
-    private static func stripInlineMarkdown(from line: String) -> String {
+    static func stripInlineMarkdown(from line: String) -> String {
         var result = line
         // Images first so leading '!' is consumed with the image syntax.
         result = replacingRegex(#"!\[([^\]]*)\]\([^)]*\)"#, in: result, with: "$1")

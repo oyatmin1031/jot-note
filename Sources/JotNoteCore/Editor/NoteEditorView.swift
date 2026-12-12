@@ -12,6 +12,9 @@ open class NoteEditorView: NSTextView {
     /// Invoked whenever plain Markdown text changes in the editor.
     public var onTextChanged: ((String) -> Void)?
 
+    /// Invoked after any text change, including text set by the app rather than typed.
+    var onContentReplacedOrEdited: (() -> Void)?
+
     /// Invoked when the caret or selection settles somewhere new.
     public var onSelectionChanged: (() -> Void)?
 
@@ -62,6 +65,7 @@ open class NoteEditorView: NSTextView {
         didSet {
             autoPairingTracker.reset()
             requestLivePreviewPassIfAllowed()
+            onContentReplacedOrEdited?()
         }
     }
 
@@ -244,6 +248,7 @@ open class NoteEditorView: NSTextView {
     open override func didChangeText() {
         super.didChangeText()
         onTextChanged?(string)
+        onContentReplacedOrEdited?()
         if !isUnmarkingText {
             requestLivePreviewPassIfAllowed()
         }
@@ -578,6 +583,21 @@ open class NoteEditorView: NSTextView {
             breakUndoCoalescing()
         }
         scrollRangeToVisible(selectedRange())
+    }
+
+    /// Puts the caret at the end of the heading's line and scrolls the heading to the top of the editor.
+    func jump(to heading: HeadingOutline.Item) {
+        guard let storage = textStorage, NSMaxRange(heading.lineRange) <= storage.length else { return }
+        setSelectedRange(NSRange(location: NSMaxRange(heading.lineRange), length: 0))
+        guard let layoutManager, let textContainer, let clipView = enclosingScrollView?.contentView else { return }
+        // Moving the caret restyles lines, so measure only now.
+        layoutManager.ensureLayout(for: textContainer)
+        let glyph = layoutManager.glyphIndexForCharacter(at: heading.lineRange.location)
+        let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        var visible = clipView.bounds
+        visible.origin.y = line.minY + textContainerOrigin.y
+        clipView.scroll(to: clipView.constrainBoundsRect(visible).origin)
+        enclosingScrollView?.reflectScrolledClipView(clipView)
     }
 
     private func applyErgonomicsAction(_ action: EditorErgonomics.EditAction) -> Bool {

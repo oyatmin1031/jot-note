@@ -35,6 +35,7 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
     public var onNewNote: (() -> Void)?
     public var onTogglePin: (() -> Void)?
     public var onDetach: (() -> Void)?
+    var onToggleHeadingList: (() -> Void)?
     public var onToggleTranslucency: (() -> Void)?
     /// Called with the typed title when the user commits a change (`Enter` or focus loss); empty means the opening H1.
     public var onTitleCommitted: ((String) -> Void)?
@@ -43,10 +44,12 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
 
     public let titleField: NSTextField
     public let statusLabel: NSTextField
+    public var headingsButton: NSButton { headingsHeaderButton }
     public var newNoteButton: NSButton { newNoteHeaderButton }
     public var detachButton: NSButton { detachHeaderButton }
     public var translucencyButton: NSButton { translucencyHeaderButton }
     public var pinButton: NSButton { pinHeaderButton }
+    private let headingsHeaderButton = HeaderButton()
     private let newNoteHeaderButton = HeaderButton()
     private let detachHeaderButton = HeaderButton()
     private let translucencyHeaderButton = HeaderButton()
@@ -178,6 +181,11 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         pinButton.setAccessibilityValue(isPinned ? "Pinned" : "Unpinned")
     }
 
+    func setHeadingListOpen(_ isOpen: Bool) {
+        headingsHeaderButton.isOn = isOpen
+        headingsButton.setAccessibilityValue(isOpen ? "On" : "Off")
+    }
+
     public func setTranslucentWhenInactive(_ isOn: Bool) {
         isCurrentlyTranslucent = isOn
         let noun = role == .capturePanel ? "Panel" : "Window"
@@ -205,7 +213,7 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
     }
 
     private var headerButtons: [HeaderButton] {
-        [newNoteHeaderButton, detachHeaderButton, translucencyHeaderButton, pinHeaderButton]
+        [headingsHeaderButton, newNoteHeaderButton, detachHeaderButton, translucencyHeaderButton, pinHeaderButton]
     }
 
     /// Drops hover highlights when the window hides or loses focus.
@@ -222,6 +230,10 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         if titleField.currentEditor() != nil {
             window?.makeFirstResponder(nil)
         }
+    }
+
+    @objc private func handleToggleHeadingList() {
+        onToggleHeadingList?()
     }
 
     @objc private func handleNewNote() {
@@ -262,6 +274,14 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
         configureHeaderButton(
+            headingsHeaderButton,
+            symbolName: "list.bullet.indent",
+            accessibilityDescription: "Go to Heading",
+            toolTip: "Go to Heading (⌘R)",
+            action: #selector(handleToggleHeadingList)
+        )
+        setHeadingListOpen(false)
+        configureHeaderButton(
             newNoteHeaderButton,
             symbolName: "square.and.pencil",
             accessibilityDescription: "New Note",
@@ -298,6 +318,7 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
 
         addSubview(titleField)
         addSubview(statusLabel)
+        addSubview(headingsButton)
         addSubview(newNoteButton)
         addSubview(detachButton)
         addSubview(translucencyButton)
@@ -313,7 +334,12 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
             titleField.widthAnchor.constraint(greaterThanOrEqualToConstant: 80),
 
             statusLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: newNoteButton.leadingAnchor, constant: -10),
+            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: headingsButton.leadingAnchor, constant: -10),
+
+            headingsButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            headingsButton.trailingAnchor.constraint(equalTo: newNoteButton.leadingAnchor, constant: -4),
+            headingsButton.widthAnchor.constraint(equalToConstant: HeaderButton.size.width),
+            headingsButton.heightAnchor.constraint(equalToConstant: HeaderButton.size.height),
 
             newNoteButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             newNoteButton.trailingAnchor.constraint(equalTo: detachButton.leadingAnchor, constant: -4),
