@@ -69,7 +69,7 @@ open class NoteEditorView: NSTextView {
         }
     }
 
-    /// Creates an `NSScrollView` configured to host this `NoteEditorView` cleanly inside the Capture Panel.
+    /// Creates an `NSScrollView` configured to host this `NoteEditorView` cleanly inside a Note Window.
     public static func makeScrollView(fontSize: CGFloat = PreferencesDefaults.editorFontSize) -> (NSScrollView, NoteEditorView) {
         let scrollView = NSScrollView()
         scrollView.hasVerticalScroller = true

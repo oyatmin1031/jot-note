@@ -119,7 +119,7 @@ private func carbonHotKeyCallback(
     return registrar.handleCarbonEvent(event)
 }
 
-/// Manages registration lifecycle for the active global Capture Panel shortcut.
+/// Manages registration lifecycle for the global shortcut.
 public final class GlobalHotkeyManager {
     private let registrar: HotkeyRegistrar
     private let onTrigger: () -> Void

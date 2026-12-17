@@ -2,7 +2,7 @@ import AppKit
 
 /// Wires one window's editor and header to a `NoteController`: editor edits feed autosave, controller reloads
 /// replace editor text, state updates the header's Note Title and save status, and title commits rename the Note.
-/// Shared by the Capture Panel and every Note Window.
+/// Used by every Note Window.
 @MainActor
 public final class NoteEditorBinding {
     public let editorView: NoteEditorView

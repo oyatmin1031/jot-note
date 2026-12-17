@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 
 /// Shared chrome for windows that edit one Note: header (editable Note Title, buttons) above the live-preview
-/// editor, theme handling, and the editor keyboard shortcuts. `CapturePanel` and `NoteWindow` configure it.
+/// editor, theme handling, and the editor keyboard shortcuts. `NoteWindow` configures it.
 @MainActor
 public class NoteEditorPanel: NSPanel {
     public var onNewNoteShortcut: (() -> Void)?
@@ -22,7 +22,6 @@ public class NoteEditorPanel: NSPanel {
     private let effectView = NSVisualEffectView()
     private let solidBackgroundView = NSView()
 
-    public let role: NoteHeaderRole
     /// The heading list while it is open.
     private(set) var headingList: HeadingListView?
 
@@ -53,10 +52,8 @@ public class NoteEditorPanel: NSPanel {
 
     public init(
         contentRect: NSRect,
-        fontSize: CGFloat = PreferencesDefaults.editorFontSize,
-        role: NoteHeaderRole
+        fontSize: CGFloat = PreferencesDefaults.editorFontSize
     ) {
-        self.role = role
         self.headerView = CapturePanelHeaderView(frame: .zero)
         let (scrollView, editor) = NoteEditorView.makeScrollView(fontSize: fontSize)
         self.editorScrollView = scrollView
@@ -71,7 +68,6 @@ public class NoteEditorPanel: NSPanel {
 
         configureSharedWindow()
         configureContentLayout()
-        headerView.configure(role: role)
         headerView.onToggleHeadingList = { [weak self] in self?.toggleHeadingList(nil) }
         // The list's positions are only valid for the text it was made from.
         editorView.onContentReplacedOrEdited = { [weak self] in self?.closeHeadingList() }
@@ -246,7 +242,7 @@ public class NoteEditorPanel: NSPanel {
 
     private func configureCloseButton() {
         guard let button = standardWindowButton(.closeButton) else { return }
-        button.toolTip = role == .capturePanel ? "Close Note (⌘W)" : "Close Window (⌘W)"
+        button.toolTip = "Close Window (⌘W)"
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(centerCloseButtonInHeader),
@@ -333,33 +329,15 @@ public class NoteEditorPanel: NSPanel {
     }
 }
 
-/// Floating resizable panel for quick Markdown capture, summoned by the global shortcut.
-@MainActor
-public final class CapturePanel: NoteEditorPanel {
-    public init(
-        contentRect: NSRect,
-        fontSize: CGFloat = PreferencesDefaults.editorFontSize
-    ) {
-        super.init(contentRect: contentRect, fontSize: fontSize, role: .capturePanel)
-        isFloatingPanel = true
-        level = .floating
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-    }
-
-    public override var canBecomeMain: Bool {
-        false
-    }
-}
-
-/// Ordinary window holding one Note, separate from the Capture Panel: normal window level (unless pinned),
-/// never auto-hidden; the global shortcut only brings it forward along with the Capture Panel.
+/// Ordinary window holding one Note: normal window level (unless pinned), never auto-hidden.
+/// The global shortcut brings every Note Window forward.
 @MainActor
 public final class NoteWindow: NoteEditorPanel {
-    public init(
+    public override init(
         contentRect: NSRect,
         fontSize: CGFloat = PreferencesDefaults.editorFontSize
     ) {
-        super.init(contentRect: contentRect, fontSize: fontSize, role: .noteWindow)
+        super.init(contentRect: contentRect, fontSize: fontSize)
         isFloatingPanel = false
         level = .normal
         becomesKeyOnlyIfNeeded = false

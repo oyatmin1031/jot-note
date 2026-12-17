@@ -48,7 +48,7 @@ struct SettingsTests {
         #expect(service.isEnabled == false)
     }
 
-    @Test("SettingsModel chooseNoteFolder switches Active Note folder and leaves old Notes untouched")
+    @Test("SettingsModel chooseNoteFolder switches the Note Folder, announces it first, and leaves old Notes untouched")
     func settingsChooseNoteFolder() throws {
         let tempRoot = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: tempRoot) }
@@ -74,22 +74,27 @@ struct SettingsTests {
         let model = SettingsModel(
             preferences: preferences,
             folderManager: folderManager,
-            activeNoteController: activeNote,
             hotkeyManager: hotkeyManager,
             launchAtLoginService: launchService,
             folderPicker: { newFolder }
         )
+        var folderPathsBeforeChange: [String?] = []
+        model.onNoteFolderWillChange = { folderPathsBeforeChange.append(preferences.noteFolderPath) }
 
         #expect(model.noteFolderPath == oldFolder.standardizedFileURL.path)
 
         model.chooseNoteFolder()
 
+        #expect(folderPathsBeforeChange == [oldFolder.path])
         #expect(model.noteFolderPath == newFolder.standardizedFileURL.path)
         #expect(preferences.noteFolderPath == newFolder.standardizedFileURL.path)
         #expect(FileManager.default.fileExists(atPath: newFolder.path))
-        #expect(activeNote.noteURL == nil)
-        #expect(activeNote.text == "")
         #expect(try String(contentsOf: oldNoteURL, encoding: .utf8) == "Existing note in old folder")
+
+        // Choosing the current folder again changes nothing and does not announce a change.
+        model.chooseNoteFolder()
+        #expect(folderPathsBeforeChange.count == 1)
+        #expect(model.errorMessage == nil)
     }
 
     @Test("SettingsModel updates global shortcut immediately, persists it, and rolls back if registration fails")
@@ -100,7 +105,6 @@ struct SettingsTests {
 
         let preferences = UserDefaultsPreferencesStore(defaults: defaults)
         let folderManager = NoteFolderManager(preferences: preferences)
-        let activeNote = NoteController(preferences: preferences, folderManager: folderManager)
         let registrar = SpyHotkeyRegistrar()
         let hotkeyManager = GlobalHotkeyManager(registrar: registrar) {}
         _ = hotkeyManager.register(preferences.globalShortcut)
@@ -108,7 +112,6 @@ struct SettingsTests {
         let model = SettingsModel(
             preferences: preferences,
             folderManager: folderManager,
-            activeNoteController: activeNote,
             hotkeyManager: hotkeyManager,
             launchAtLoginService: InMemoryLaunchAtLoginService(),
             folderPicker: { nil }
@@ -143,14 +146,12 @@ struct SettingsTests {
     func settingsLaunchAtLoginToggle() {
         let preferences = InMemoryPreferencesStore()
         let folderManager = NoteFolderManager(preferences: preferences)
-        let activeNote = NoteController(preferences: preferences, folderManager: folderManager)
         let hotkeyManager = GlobalHotkeyManager(registrar: SpyHotkeyRegistrar()) {}
         let launchService = InMemoryLaunchAtLoginService(isEnabled: false)
 
         let model = SettingsModel(
             preferences: preferences,
             folderManager: folderManager,
-            activeNoteController: activeNote,
             hotkeyManager: hotkeyManager,
             launchAtLoginService: launchService,
             folderPicker: { nil }
@@ -184,13 +185,11 @@ struct SettingsTests {
     func settingsWindowControllerLifecycle() {
         let preferences = InMemoryPreferencesStore()
         let folderManager = NoteFolderManager(preferences: preferences)
-        let activeNote = NoteController(preferences: preferences, folderManager: folderManager)
         let hotkeyManager = GlobalHotkeyManager(registrar: SpyHotkeyRegistrar()) {}
         let launchService = InMemoryLaunchAtLoginService(isEnabled: false)
         let model = SettingsModel(
             preferences: preferences,
             folderManager: folderManager,
-            activeNoteController: activeNote,
             hotkeyManager: hotkeyManager,
             launchAtLoginService: launchService,
             folderPicker: { nil }
@@ -217,7 +216,6 @@ struct SettingsTests {
     func statusMenuControllerSync() throws {
         let preferences = InMemoryPreferencesStore()
         let folderManager = NoteFolderManager(preferences: preferences)
-        let activeNote = NoteController(preferences: preferences, folderManager: folderManager)
         let hotkeyManager = GlobalHotkeyManager(registrar: SpyHotkeyRegistrar()) {}
         _ = hotkeyManager.register(.defaultCaptureShortcut)
         let launchService = InMemoryLaunchAtLoginService(isEnabled: false)
@@ -225,7 +223,6 @@ struct SettingsTests {
         let model = SettingsModel(
             preferences: preferences,
             folderManager: folderManager,
-            activeNoteController: activeNote,
             hotkeyManager: hotkeyManager,
             launchAtLoginService: launchService,
             folderPicker: { nil }
@@ -234,7 +231,7 @@ struct SettingsTests {
         var actionLog: [String] = []
         let menuController = StatusMenuController(
             settingsModel: model,
-            onOpenCapturePanel: { actionLog.append("openPanel") },
+            onShowNotes: { actionLog.append("showNotes") },
             onNewNote: { actionLog.append("newNote") },
             onOpenNoteFolder: { actionLog.append("openFolder") },
             onOpenSettings: { actionLog.append("settings") },
@@ -243,9 +240,8 @@ struct SettingsTests {
 
         let titles = menuController.menu.items.filter { !$0.isSeparatorItem }.map(\.title)
         #expect(titles == [
-            "Open Capture Panel",
+            "Show Notes",
             "New Note",
-            "New Note Window",
             "Open Note…",
             "Open Note Folder",
             "Settings...",
@@ -253,7 +249,7 @@ struct SettingsTests {
             "Quit"
         ])
 
-        let openItem = try #require(menuController.openCapturePanelMenuItem)
+        let openItem = try #require(menuController.showNotesMenuItem)
         #expect(openItem.keyEquivalent == "j")
         #expect(openItem.keyEquivalentModifierMask == [.command])
 
@@ -282,7 +278,7 @@ struct SettingsTests {
         #expect(model.isLaunchAtLoginEnabled == true)
         #expect(launchItem.state == .on)
 
-        // Changing global shortcut updates Open Capture Panel menu item
+        // Changing global shortcut updates the Show Notes menu item
         let newShortcut = ShortcutSpec(keyCode: UInt32(kVK_ANSI_K), modifiers: UInt32(cmdKey | optionKey))
         model.updateGlobalShortcut(newShortcut)
         #expect(openItem.keyEquivalent == "k")
@@ -294,7 +290,7 @@ struct SettingsTests {
         _ = openFolderItem.target?.perform(openFolderItem.action, with: openFolderItem)
         _ = settingsItem.target?.perform(settingsItem.action, with: settingsItem)
         _ = quitItem.target?.perform(quitItem.action, with: quitItem)
-        #expect(actionLog == ["openPanel", "newNote", "openFolder", "settings", "quit"])
+        #expect(actionLog == ["showNotes", "newNote", "openFolder", "settings", "quit"])
     }
 
     @Test("Check for Updates appears only with an update feed, names a waiting update, and resets once handled")
@@ -304,7 +300,6 @@ struct SettingsTests {
         let model = SettingsModel(
             preferences: preferences,
             folderManager: folderManager,
-            activeNoteController: NoteController(preferences: preferences, folderManager: folderManager),
             hotkeyManager: GlobalHotkeyManager(registrar: SpyHotkeyRegistrar()) {},
             launchAtLoginService: InMemoryLaunchAtLoginService(isEnabled: false),
             folderPicker: { nil }
@@ -312,7 +307,7 @@ struct SettingsTests {
         func makeMenu(onCheckForUpdates: (() -> Void)?) -> StatusMenuController {
             StatusMenuController(
                 settingsModel: model,
-                onOpenCapturePanel: {},
+                onShowNotes: {},
                 onNewNote: {},
                 onOpenNoteFolder: {},
                 onOpenSettings: {},
@@ -352,14 +347,7 @@ struct SettingsTests {
         }
     }
 
-    private final class StubFocusAdapter: WorkspaceFocusAdapter {
-        func frontmostApplicationPID() -> pid_t? { nil }
-        func ownProcessIdentifier() -> pid_t { 101 }
-        func activateOwnApplication() {}
-        func activateApplication(pid: pid_t) {}
-    }
-
-    @Test("Switching Note Folder cancels pending rename, stops old file watcher, and routes AssetManager/ImageLivePreviewExtension to new folder")
+    @Test("Switching Note Folder closes the Note Window first, applying its pending rename in the old folder, and routes AssetManager/ImageLivePreviewExtension to the new folder")
     func switchNoteFolderCrossTicketIntegration() throws {
         let tempRoot = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: tempRoot) }
@@ -381,12 +369,8 @@ struct SettingsTests {
         )
         try activeNote.restore()
 
-        let panelController = CapturePanelController(
-            preferences: preferences,
-            workspaceFocus: StubFocusAdapter(),
-            screenProvider: { (CGRect(x: 0, y: 0, width: 1440, height: 900), [CGRect(x: 0, y: 0, width: 1440, height: 900)]) },
-            activeNoteController: activeNote
-        )
+        let oldWindow = makeNoteWindowController(preferences: preferences, noteController: activeNote)
+        defer { oldWindow.tearDownForTest() }
 
         // Save initial note in folderA, then create a pending rename
         activeNote.editorTextDidChange("# Old Title")
@@ -399,22 +383,27 @@ struct SettingsTests {
         let model = SettingsModel(
             preferences: preferences,
             folderManager: folderManager,
-            activeNoteController: activeNote,
             hotkeyManager: GlobalHotkeyManager(registrar: SpyHotkeyRegistrar(), onTrigger: {}),
             launchAtLoginService: InMemoryLaunchAtLoginService(),
             folderPicker: { folderB }
         )
+        // As the app does through NoteWindowManager.closeAll().
+        model.onNoteFolderWillChange = { oldWindow.close() }
 
-        let stopCountBeforeSwitch = fileWatcher.stopWatchingCount
         model.chooseNoteFolder()
 
         #expect(model.errorMessage == nil)
         #expect(renameScheduler.hasPendingAction == false)
-        #expect(fileWatcher.stopWatchingCount > stopCountBeforeSwitch)
-        #expect(fileWatcher.isWatching == false)
+        #expect(FileManager.default.fileExists(atPath: folderA.appendingPathComponent("Renamed Title.md").path))
+        #expect(oldWindow.window.isVisible == false)
 
-        // AssetManager and ImageLivePreviewExtension dynamically resolve from folderB now
-        let assetManager = try #require(panelController.editorView.assetManager)
+        // A Note Window opened afterwards resolves AssetManager and ImageLivePreviewExtension from folderB
+        let windowController = makeNoteWindowController(
+            preferences: preferences,
+            noteController: NoteController(preferences: preferences, folderManager: folderManager)
+        )
+        defer { windowController.tearDownForTest() }
+        let assetManager = try #require(windowController.editorView.assetManager)
         #expect(assetManager.noteFolderURL.standardizedFileURL == folderB.standardizedFileURL)
 
         let rep = try #require(NSBitmapImageRep(
@@ -437,15 +426,12 @@ struct SettingsTests {
         #expect(FileManager.default.fileExists(atPath: expectedAsset.path))
         #expect(FileManager.default.fileExists(atPath: folderA.appendingPathComponent("assets/switched.png").path) == false)
 
-        panelController.editorView.string = "\(markdownRef)\n\ncaret line"
-        let endLocation = (panelController.editorView.string as NSString).length
-        panelController.editorView.setSelectedRange(NSRange(location: endLocation, length: 0))
+        windowController.editorView.string = "\(markdownRef)\n\ncaret line"
+        let endLocation = (windowController.editorView.string as NSString).length
+        windowController.editorView.setSelectedRange(NSRange(location: endLocation, length: 0))
 
-        let storage = try #require(panelController.editorView.textStorage)
+        let storage = try #require(windowController.editorView.textStorage)
         let imageMeta = storage.attribute(.jotImage, at: 0, effectiveRange: nil) as? JotImageMetadata
         #expect(imageMeta?.image != nil)
-
-        panelController.panel.delegate = nil
-        panelController.panel.close()
     }
 }

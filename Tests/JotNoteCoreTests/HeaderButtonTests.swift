@@ -5,8 +5,8 @@ import Testing
 @MainActor
 @Suite("Header buttons and link color")
 struct HeaderButtonTests {
-    private func makePanel() -> CapturePanel {
-        let panel = CapturePanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300))
+    private func makePanel() -> NoteWindow {
+        let panel = NoteWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300))
         panel.applyTheme(.flexokiLight)
         return panel
     }
@@ -19,7 +19,7 @@ struct HeaderButtonTests {
             header.setPinned(isOn)
             header.setTranslucentWhenInactive(isOn)
             panel.contentView?.layoutSubtreeIfNeeded()
-            for button in [header.headingsButton, header.newNoteButton, header.newNoteWindowButton, header.translucencyButton, header.pinButton] {
+            for button in [header.headingsButton, header.newNoteButton, header.translucencyButton, header.pinButton] {
                 #expect(button.frame.size == HeaderButton.size)
             }
         }

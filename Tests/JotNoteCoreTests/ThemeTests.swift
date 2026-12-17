@@ -6,13 +6,6 @@ import Testing
 @Suite("Theme System")
 @MainActor
 struct ThemeTests {
-    private final class StubFocusAdapter: WorkspaceFocusAdapter {
-        func frontmostApplicationPID() -> pid_t? { nil }
-        func ownProcessIdentifier() -> pid_t { 101 }
-        func activateOwnApplication() {}
-        func activateApplication(pid: pid_t) {}
-    }
-
     @Test("AppTheme cases expose expected display names, appearances, and distinct palettes")
     func appThemeDefinitions() {
         #expect(AppTheme.allCases == [.system, .catppuccinMocha, .flexokiLight])
@@ -33,20 +26,19 @@ struct ThemeTests {
         #expect(AppTheme.catppuccinMocha.palette.text != AppTheme.flexokiLight.palette.text)
     }
 
-    @Test("CapturePanelController applies saved theme and updates panel, header, and editor live preview")
-    func capturePanelAppliesTheme() throws {
-        let preferences = InMemoryPreferencesStore(theme: .catppuccinMocha)
-        let controller = CapturePanelController(
+    @Test("Note Window applies saved theme and updates window, header, and editor live preview")
+    func noteWindowAppliesTheme() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("jotnote-theme-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let preferences = InMemoryPreferencesStore(noteFolderPath: folder.path, theme: .catppuccinMocha)
+        let controller = makeNoteWindowController(
             preferences: preferences,
-            workspaceFocus: StubFocusAdapter(),
-            screenProvider: { (CGRect(x: 0, y: 0, width: 1440, height: 900), [CGRect(x: 0, y: 0, width: 1440, height: 900)]) }
+            noteController: NoteController(preferences: preferences, folderManager: NoteFolderManager(preferences: preferences))
         )
-        defer {
-            controller.panel.delegate = nil
-            controller.panel.close()
-        }
+        defer { controller.tearDownForTest() }
 
-        #expect(controller.panel.appearance?.name == .darkAqua)
+        #expect(controller.window.appearance?.name == .darkAqua)
         #expect(controller.editorView.currentTheme == .catppuccinMocha)
         #expect(controller.editorView.insertionPointColor == AppTheme.catppuccinMocha.palette.insertionPoint)
 
@@ -60,7 +52,7 @@ struct ThemeTests {
 
         controller.applyTheme(.flexokiLight)
 
-        #expect(controller.panel.appearance?.name == .aqua)
+        #expect(controller.window.appearance?.name == .aqua)
         #expect(controller.editorView.currentTheme == .flexokiLight)
         #expect(controller.editorView.insertionPointColor == AppTheme.flexokiLight.palette.insertionPoint)
 
@@ -72,11 +64,11 @@ struct ThemeTests {
         #expect(inlineCodeColor == AppTheme.flexokiLight.palette.inlineCodeText)
 
         controller.applyTheme(.system)
-        #expect(controller.panel.appearance == nil)
+        #expect(controller.window.appearance == nil)
         #expect(controller.editorView.currentTheme == .system)
     }
 
-    @Test("SettingsModel persists theme changes and notifies CapturePanelController")
+    @Test("SettingsModel persists theme changes and notifies listeners")
     func settingsModelThemePersistenceAndNotification() {
         let suiteName = "com.jotnote.themetests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -86,12 +78,10 @@ struct ThemeTests {
         #expect(preferences.theme == .system)
 
         let folderManager = NoteFolderManager(preferences: preferences)
-        let activeNote = NoteController(preferences: preferences, folderManager: folderManager)
         let hotkeyManager = GlobalHotkeyManager {}
         let model = SettingsModel(
             preferences: preferences,
             folderManager: folderManager,
-            activeNoteController: activeNote,
             hotkeyManager: hotkeyManager,
             launchAtLoginService: InMemoryLaunchAtLoginService()
         )

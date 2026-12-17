@@ -133,7 +133,7 @@ struct MarkdownFormattingTests {
 
     @Test("Formatting is one undo step and reports the change for autosave")
     func undo() throws {
-        let panel = CapturePanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let panel = NoteWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300))
         let editor = panel.editorView
         var reported = ""
         editor.onTextChanged = { reported = $0 }

@@ -5,16 +5,15 @@ import Combine
 @MainActor
 public final class StatusMenuController: NSObject, NSMenuDelegate {
     public let menu: NSMenu
-    public private(set) var openCapturePanelMenuItem: NSMenuItem?
+    public private(set) var showNotesMenuItem: NSMenuItem?
     public private(set) var launchAtLoginMenuItem: NSMenuItem?
     /// `nil` when the app was packaged without an update feed.
     public private(set) var checkForUpdatesMenuItem: NSMenuItem?
 
     private weak var statusItem: NSStatusItem?
     private let settingsModel: SettingsModel
-    private let onOpenCapturePanel: () -> Void
+    private let onShowNotes: () -> Void
     private let onNewNote: () -> Void
-    private let onNewNoteWindow: () -> Void
     private let onOpenNote: () -> Void
     private let noteWindowTitles: () -> [String]
     private let onShowNoteWindow: (Int) -> Void
@@ -28,9 +27,8 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
 
     public init(
         settingsModel: SettingsModel,
-        onOpenCapturePanel: @escaping () -> Void,
+        onShowNotes: @escaping () -> Void,
         onNewNote: @escaping () -> Void,
-        onNewNoteWindow: @escaping () -> Void = {},
         onOpenNote: @escaping () -> Void = {},
         noteWindowTitles: @escaping () -> [String] = { [] },
         onShowNoteWindow: @escaping (Int) -> Void = { _ in },
@@ -40,9 +38,8 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
         onQuit: @escaping () -> Void
     ) {
         self.settingsModel = settingsModel
-        self.onOpenCapturePanel = onOpenCapturePanel
+        self.onShowNotes = onShowNotes
         self.onNewNote = onNewNote
-        self.onNewNoteWindow = onNewNoteWindow
         self.onOpenNote = onOpenNote
         self.noteWindowTitles = noteWindowTitles
         self.onShowNoteWindow = onShowNoteWindow
@@ -123,8 +120,8 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     private func applyShortcut(_ shortcut: ShortcutSpec) {
-        openCapturePanelMenuItem?.keyEquivalent = shortcut.menuKeyEquivalent
-        openCapturePanelMenuItem?.keyEquivalentModifierMask = shortcut.cocoaModifierFlags
+        showNotesMenuItem?.keyEquivalent = shortcut.menuKeyEquivalent
+        showNotesMenuItem?.keyEquivalentModifierMask = shortcut.cocoaModifierFlags
         statusItem?.button?.toolTip = "Jot Note (\(shortcut.displayString))"
     }
 
@@ -148,27 +145,20 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
 
     private func buildMenu() {
         let shortcut = settingsModel.globalShortcut
-        let openItem = makeMenuItem(
-            title: "Open Capture Panel",
-            action: #selector(handleOpenCapturePanel),
+        let showItem = makeMenuItem(
+            title: "Show Notes",
+            action: #selector(handleShowNotes),
             keyEquivalent: shortcut.menuKeyEquivalent,
             modifiers: shortcut.cocoaModifierFlags
         )
-        menu.addItem(openItem)
-        openCapturePanelMenuItem = openItem
+        menu.addItem(showItem)
+        showNotesMenuItem = showItem
 
         menu.addItem(makeMenuItem(
             title: "New Note",
             action: #selector(handleNewNote),
             keyEquivalent: "n",
             modifiers: [.command]
-        ))
-
-        menu.addItem(makeMenuItem(
-            title: "New Note Window",
-            action: #selector(handleNewNoteWindow),
-            keyEquivalent: "n",
-            modifiers: [.command, .shift]
         ))
 
         menu.addItem(makeMenuItem(
@@ -238,16 +228,12 @@ public final class StatusMenuController: NSObject, NSMenuDelegate {
         return item
     }
 
-    @objc private func handleOpenCapturePanel() {
-        onOpenCapturePanel()
+    @objc private func handleShowNotes() {
+        onShowNotes()
     }
 
     @objc private func handleNewNote() {
         onNewNote()
-    }
-
-    @objc private func handleNewNoteWindow() {
-        onNewNoteWindow()
     }
 
     @objc private func handleOpenNote() {

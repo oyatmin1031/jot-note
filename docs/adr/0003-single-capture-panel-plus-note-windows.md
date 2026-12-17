@@ -1,5 +1,7 @@
 # Single Capture Panel plus Note Windows for multi-window editing
 
+Superseded by [ADR 0006](0006-note-windows-only.md): the Capture Panel was removed.
+
 Jot Note keeps exactly one Capture Panel (global shortcut, hides on focus loss, holds the Active Note) and adds a separate window kind, the Note Window, for keeping additional Notes on screen. A Note Window is an ordinary window that the shortcut only brings forward along with the Capture Panel and that never auto-hides; it is created empty from the menu bar menu, the Capture Panel's header button or `Cmd+Shift+N`, or by opening a `.md` file (`Cmd+O`, no in-app browser). This reverses v1's "no multi-window editing" scope while keeping the quick-capture identity: one shortcut, one panel, and a Note open in at most one window at a time.
 
 ## Considered Options

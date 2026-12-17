@@ -1,13 +1,13 @@
 import Foundation
 
-/// Abstracts watching the Active Note file on disk so external edits and deletions are detected.
+/// Abstracts watching a Note file on disk so external edits and deletions are detected.
 @MainActor
 public protocol NoteFileWatching: AnyObject {
     func startWatching(url: URL, onEvent: @escaping @MainActor () -> Void)
     func stopWatching()
 }
 
-/// Watches both the Active Note file and its parent Note Folder via `DispatchSourceFileSystemObject`
+/// Watches both the Note file and its parent Note Folder via `DispatchSourceFileSystemObject`
 /// so both in-place writes and atomic temp-file replacements are observed reliably.
 @MainActor
 public final class NoteFileWatcher: NoteFileWatching {

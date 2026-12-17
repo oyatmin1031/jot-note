@@ -276,17 +276,13 @@ struct NoteWindowsTests {
         #expect(fx.preferences.noteWindowRecords.map(\.notePath) == [fx.folder.appendingPathComponent("Alpha.md").path])
     }
 
-    @Test("Opening reuses an untouched requester, focuses duplicates, defers to the Capture Panel, and opens outside files")
+    @Test("Opening reuses an untouched requester, focuses duplicates, and opens outside files")
     func openRules() throws {
         let fx = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fx.root) }
         let noteURL = try fx.write("Ref.md", "reference")
-        let activeURL = try fx.write("Active.md", "active")
         let messages = Box<[String]>([])
         let manager = makeManager(fx, picked: noteURL, messages: messages)
-        var focusedCapture = 0
-        manager.activeNoteURLProvider = { activeURL }
-        manager.onFocusCapturePanel = { focusedCapture += 1 }
 
         let requester = manager.newNoteWindow()
         manager.presentOpenPanel(requester: requester)
@@ -297,9 +293,6 @@ struct NoteWindowsTests {
         let again = manager.openNote(at: noteURL)
         #expect(again === requester)
         #expect(manager.windows.count == 1)
-
-        #expect(manager.openNote(at: activeURL) == nil)
-        #expect(focusedCapture == 1)
 
         let outside = fx.root.appendingPathComponent("outside.md")
         try "x".write(to: outside, atomically: true, encoding: .utf8)
@@ -372,14 +365,13 @@ struct NoteWindowsTests {
         let model = SettingsModel(
             preferences: fx.preferences,
             folderManager: fx.folderManager,
-            activeNoteController: fx.makeController(),
             hotkeyManager: GlobalHotkeyManager(onTrigger: {}),
             launchAtLoginService: InMemoryLaunchAtLoginService()
         )
         var shown: [Int] = []
         let menu = StatusMenuController(
             settingsModel: model,
-            onOpenCapturePanel: {},
+            onShowNotes: {},
             onNewNote: {},
             noteWindowTitles: { ["Alpha", "Beta"] },
             onShowNoteWindow: { shown.append($0) },
@@ -414,91 +406,6 @@ struct NoteWindowsTests {
         #expect(!controller.window.isVisible)
         #expect(fx.preferences.noteWindowRecords.isEmpty)
         #expect(try fx.files() == ["Final.md"])
-    }
-
-    @Test("Focusing the most recent Note Window picks the visible one used most recently")
-    func focusMostRecentNoteWindow() throws {
-        let fx = try makeFixture()
-        defer { try? FileManager.default.removeItem(at: fx.root) }
-        let manager = makeManager(fx)
-        #expect(manager.focusMostRecentWindow() == nil)
-
-        let first = manager.newNoteWindow()
-        let second = manager.newNoteWindow()
-        #expect(manager.focusMostRecentWindow() === second)
-
-        first.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: first.window))
-        #expect(manager.focusMostRecentWindow() === first)
-
-        first.window.orderOut(nil)
-        #expect(manager.focusMostRecentWindow() === second)
-
-        second.close()
-        #expect(manager.focusMostRecentWindow() == nil)
-    }
-
-    @Test("The Capture Panel opens an empty Note Window and keeps its own Note", arguments: [false, true])
-    func newNoteWindowFromCapturePanel(usesShortcut: Bool) throws {
-        let fx = try makeFixture()
-        defer { try? FileManager.default.removeItem(at: fx.root) }
-        let manager = makeManager(fx)
-        let active = fx.makeController()
-        let panelController = CapturePanelController(preferences: fx.preferences, activeNoteController: active)
-        panelController.onNewNoteWindowRequested = { manager.newNoteWindow() }
-        active.editorTextDidChange("# Keep")
-
-        if usesShortcut {
-            panelController.panel.onNewNoteWindowShortcut?()
-        } else {
-            panelController.headerView.newNoteWindowButton.performClick(nil)
-        }
-
-        #expect(manager.windows.count == 1)
-        let window = try #require(manager.windows.first)
-        defer { window.close() }
-        #expect(window.noteController.text.isEmpty)
-        #expect(active.text == "# Keep")
-    }
-
-    @Test("Closing the Capture Panel's Note saves it and starts a fresh one", arguments: [false, true])
-    func closingCapturePanelNote(usesShortcut: Bool) throws {
-        let fx = try makeFixture()
-        defer { try? FileManager.default.removeItem(at: fx.root) }
-        let active = fx.makeController()
-        let panelController = CapturePanelController(preferences: fx.preferences, activeNoteController: active)
-        panelController.isPinned = true
-        panelController.show()
-        active.editorTextDidChange("# Keep")
-
-        if usesShortcut {
-            panelController.panel.onCloseShortcut?()
-        } else {
-            panelController.panel.standardWindowButton(.closeButton)?.performClick(nil)
-        }
-
-        #expect(!panelController.isVisible)
-        #expect(panelController.isPinned)
-        #expect(active.text.isEmpty)
-        #expect(active.noteURL == nil)
-        #expect(panelController.editorView.string.isEmpty)
-        #expect(try fx.files() == ["Keep.md"])
-    }
-
-    @Test("Closing keeps the Note in the Capture Panel when it cannot be saved")
-    func closingUnsavableNoteKeepsIt() throws {
-        let fx = try makeFixture()
-        defer { try? FileManager.default.removeItem(at: fx.root) }
-        let active = fx.makeController()
-        let panelController = CapturePanelController(preferences: fx.preferences, activeNoteController: active)
-        panelController.show()
-        try FileManager.default.removeItem(at: fx.folder)
-        try "not a folder".write(to: fx.folder, atomically: true, encoding: .utf8)
-        active.editorTextDidChange("precious")
-
-        panelController.closeNote()
-
-        #expect(!panelController.isVisible)
-        #expect(active.text == "precious")
     }
 
     @Test("Clearing the header title of a Note without an H1 shows its name again")
@@ -594,15 +501,10 @@ struct NoteWindowsTests {
         #expect(window.alphaValue == 1)
     }
 
-    @Test("Fade toggle persists for the Capture Panel and Note Window records; opacity fans out and clamps")
+    @Test("Fade toggle persists in Note Window records; opacity fans out and clamps")
     func translucencyPersistence() throws {
         let fx = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fx.root) }
-
-        let panelController = CapturePanelController(preferences: fx.preferences)
-        panelController.toggleTranslucentWhenInactive()
-        #expect(fx.preferences.isCapturePanelTranslucentWhenInactive)
-        #expect(panelController.panel.isTranslucentWhenInactive)
 
         let manager = makeManager(fx)
         let window = manager.newNoteWindow()
@@ -614,7 +516,6 @@ struct NoteWindowsTests {
         let model = SettingsModel(
             preferences: fx.preferences,
             folderManager: fx.folderManager,
-            activeNoteController: fx.makeController(),
             hotkeyManager: GlobalHotkeyManager(onTrigger: {}),
             launchAtLoginService: InMemoryLaunchAtLoginService()
         )

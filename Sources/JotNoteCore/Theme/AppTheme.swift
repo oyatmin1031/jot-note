@@ -1,6 +1,6 @@
 import AppKit
 
-/// Selectable visual themes for Jot Note's Capture Panel and live-preview Markdown editor.
+/// Selectable visual themes for Jot Note's windows and live-preview Markdown editor.
 public enum AppTheme: String, CaseIterable, Codable, Sendable {
     case system
     case catppuccinMocha
@@ -53,7 +53,7 @@ public struct SyntaxPalette: @unchecked Sendable {
     public let operatorToken: NSColor
 }
 
-/// Complete semantic color palette for Capture Panel chrome, Markdown live preview, and code blocks.
+/// Complete semantic color palette for window chrome, Markdown live preview, and code blocks.
 public struct ThemePalette: @unchecked Sendable {
     public let usesVibrancyBackground: Bool
     public let windowBackground: NSColor

@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import Foundation
 
-/// Coordinates Jot Note's 3-item Settings state across Preferences, Active Note Folder, Global Hotkey, and Launch at Login.
+/// Coordinates Jot Note's 3-item Settings state across Preferences, Note Folder, Global Hotkey, and Launch at Login.
 @MainActor
 public final class SettingsModel: ObservableObject {
     @Published public private(set) var noteFolderPath: String
@@ -23,7 +23,6 @@ public final class SettingsModel: ObservableObject {
 
     private let preferences: PreferencesStore
     private let folderManager: NoteFolderManager
-    private let activeNoteController: NoteController
     private let hotkeyManager: GlobalHotkeyManager
     private let launchAtLoginService: LaunchAtLoginService
     private let folderPicker: (URL) -> URL?
@@ -31,14 +30,12 @@ public final class SettingsModel: ObservableObject {
     public init(
         preferences: PreferencesStore,
         folderManager: NoteFolderManager,
-        activeNoteController: NoteController,
         hotkeyManager: GlobalHotkeyManager,
         launchAtLoginService: LaunchAtLoginService,
         folderPicker: (() -> URL?)? = nil
     ) {
         self.preferences = preferences
         self.folderManager = folderManager
-        self.activeNoteController = activeNoteController
         self.hotkeyManager = hotkeyManager
         self.launchAtLoginService = launchAtLoginService
         if let folderPicker {
@@ -65,7 +62,7 @@ public final class SettingsModel: ObservableObject {
         errorMessage = nil
     }
 
-    /// Prompts for a new Note Folder directory and switches the Active Note into it.
+    /// Prompts for a new Note Folder directory and switches to it.
     public func chooseNoteFolder() {
         guard let selectedURL = folderPicker(folderManager.noteFolderURL) else {
             return
@@ -73,17 +70,25 @@ public final class SettingsModel: ObservableObject {
         switchNoteFolder(to: selectedURL)
     }
 
-    /// Switches to `folderURL`, leaving existing Notes untouched in the old folder and starting a fresh Active Note.
+    /// Switches to `folderURL` (creating it if needed), leaving existing Notes untouched in the old folder.
+    /// Note Windows are closed first; if the folder cannot be created, the old one stays.
     public func switchNoteFolder(to folderURL: URL) {
+        let target = folderURL.standardizedFileURL
         let current = folderManager.noteFolderURL.standardizedFileURL.resolvingSymlinksInPath()
-        if folderURL.standardizedFileURL.resolvingSymlinksInPath() != current {
+        let isChange = target.resolvingSymlinksInPath() != current
+        if isChange {
             onNoteFolderWillChange?()
         }
+        let previousPath = preferences.noteFolderPath
         do {
-            try activeNoteController.switchNoteFolder(to: folderURL)
+            if isChange {
+                preferences.noteFolderPath = target.path
+            }
+            try folderManager.ensureNoteFolderExists()
             noteFolderPath = folderManager.noteFolderURL.path
             errorMessage = nil
         } catch {
+            preferences.noteFolderPath = previousPath
             errorMessage = "Could not switch Note Folder: \(error.localizedDescription)"
         }
     }
@@ -99,7 +104,7 @@ public final class SettingsModel: ObservableObject {
         _ = hotkeyManager.register(globalShortcut)
     }
 
-    /// Updates and immediately re-registers the global Capture Panel shortcut.
+    /// Updates and immediately re-registers the global shortcut.
     public func updateGlobalShortcut(_ newShortcut: ShortcutSpec) {
         guard newShortcut.hasPrimaryModifier else {
             resumeGlobalHotkeyAfterRecording()

@@ -18,8 +18,8 @@ struct CursorTests {
     end
     """
 
-    private func makePanel() -> CapturePanel {
-        let panel = CapturePanel(contentRect: NSRect(x: 0, y: 0, width: 520, height: 420))
+    private func makePanel() -> NoteWindow {
+        let panel = NoteWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 420))
         panel.applyTheme(.flexokiLight)
         panel.headerView.setNoteTitle("Title", isExplicit: true)
         panel.editorView.string = text

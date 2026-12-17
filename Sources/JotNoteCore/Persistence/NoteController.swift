@@ -50,7 +50,7 @@ public struct NoteState: Equatable {
     }
 }
 
-/// Owns one Note's lifecycle (the Capture Panel's Active Note, or a Note Window's Note): restoration,
+/// Owns one Note's lifecycle (a Note Window's Note): restoration,
 /// lazy file creation, debounced atomic autosave, taking an untitled Note's title once from its opening H1,
 /// explicit Note Titles, flush, and cleanup.
 @MainActor
@@ -123,7 +123,7 @@ public final class NoteController {
         )
     }
 
-    /// Ensures the Note Folder exists and restores the last Active Note if its `.md` file still exists in the folder.
+    /// Ensures the Note Folder exists and restores the Note in its location store if its `.md` file still exists in the folder.
     public func restore() throws {
         try folderManager.ensureNoteFolderExists()
         autosaveScheduler.cancel()
@@ -303,14 +303,14 @@ public final class NoteController {
         flush()
     }
 
-    /// Flushes or cleans up the current Active Note, then switches to a fresh empty Note.
+    /// Flushes or cleans up the current Note, then switches to a fresh empty Note.
     public func startNewNote() {
         flush()
         resetToFreshEmptyNote()
     }
 
-    /// Flushes the current Active Note, switches to `newFolderURL` (leaving old Notes untouched),
-    /// ensures the new Note Folder exists, and starts a fresh empty Active Note there.
+    /// Flushes the current Note, switches to `newFolderURL` (leaving old Notes untouched),
+    /// ensures the new Note Folder exists, and starts a fresh empty Note there.
     public func switchNoteFolder(to newFolderURL: URL) throws {
         let targetURL = newFolderURL.standardizedFileURL
         if targetURL.resolvingSymlinksInPath().standardizedFileURL == folderManager.noteFolderURL {
@@ -346,7 +346,7 @@ public final class NoteController {
         emitState(reloadEditorText: true)
     }
 
-    /// Reconciles disk changes for the Active Note (reloading external edits when idle,
+    /// Reconciles disk changes for the Note (reloading external edits when idle,
     /// suppressing self-writes, and preserving in-memory text if deleted externally).
     public func checkExternalFileChanges() {
         guard !isPerformingSelfWrite, let currentURL = noteURL else { return }

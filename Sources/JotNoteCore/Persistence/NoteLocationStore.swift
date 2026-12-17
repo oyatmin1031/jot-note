@@ -8,7 +8,7 @@ public protocol NoteLocationStore: AnyObject {
     var isTitleExplicit: Bool { get set }
 }
 
-/// Location of the Capture Panel's Active Note, persisted in `PreferencesStore`.
+/// Location kept in `PreferencesStore` (the former Capture Panel's keys); the default for a standalone `NoteController`.
 @MainActor
 public final class ActiveNoteLocationStore: NoteLocationStore {
     private let preferences: PreferencesStore

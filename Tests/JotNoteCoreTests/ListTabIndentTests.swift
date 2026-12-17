@@ -7,7 +7,7 @@ import Testing
 struct ListTabIndentTests {
     /// Lays out `text` with the caret at `caret` and returns the x of character `index` in the editor.
     private func x(ofCharacterAt index: Int, in text: String, caret: Int) -> CGFloat {
-        let panel = CapturePanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300))
+        let panel = NoteWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300))
         let editor = panel.editorView
         editor.string = text
         editor.setSelectedRange(NSRange(location: caret, length: 0))

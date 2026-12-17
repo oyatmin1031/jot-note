@@ -1,13 +1,19 @@
 import CoreGraphics
 import Foundation
 
-/// Persists Jot Note user preferences and Capture Panel state.
+/// Persists Jot Note user preferences and Note Window state.
+///
+/// `activeNotePath`, `isActiveNoteTitleExplicit`, `capturePanelFrame`, `isPinned` and
+/// `isCapturePanelTranslucentWhenInactive` belonged to the Capture Panel, which was removed (ADR 0006).
+/// They are read once, to reopen its Note in a Note Window, and then cleared.
 public protocol PreferencesStore: AnyObject {
     var globalShortcut: ShortcutSpec { get set }
     var noteFolderPath: String? { get set }
     var activeNotePath: String? { get set }
     var isActiveNoteTitleExplicit: Bool { get set }
     var capturePanelFrame: CGRect? { get set }
+    /// The Note of the Note Window closed last, reopened by the global shortcut when no Note Window is open.
+    var lastClosedNotePath: String? { get set }
     var editorFontSize: CGFloat { get set }
     var isPinned: Bool { get set }
     var theme: AppTheme { get set }
@@ -64,6 +70,7 @@ public final class InMemoryPreferencesStore: PreferencesStore {
     public var activeNotePath: String?
     public var isActiveNoteTitleExplicit: Bool = false
     public var capturePanelFrame: CGRect?
+    public var lastClosedNotePath: String?
     public var editorFontSize: CGFloat
     public var isPinned: Bool
     public var theme: AppTheme
@@ -102,6 +109,7 @@ public final class UserDefaultsPreferencesStore: PreferencesStore {
         static let activeNotePath = "jotnote.activeNotePath"
         static let isActiveNoteTitleExplicit = "jotnote.activeNote.isTitleExplicit"
         static let capturePanelFrame = "jotnote.capturePanelFrame"
+        static let lastClosedNotePath = "jotnote.lastClosedNotePath"
         static let editorFontSize = "jotnote.editorFontSize"
         static let isPinned = "jotnote.isPinned"
         static let theme = "jotnote.theme"
@@ -154,6 +162,17 @@ public final class UserDefaultsPreferencesStore: PreferencesStore {
                 defaults.set(newValue, forKey: Keys.activeNotePath)
             } else {
                 defaults.removeObject(forKey: Keys.activeNotePath)
+            }
+        }
+    }
+
+    public var lastClosedNotePath: String? {
+        get { defaults.string(forKey: Keys.lastClosedNotePath) }
+        set {
+            if let newValue {
+                defaults.set(newValue, forKey: Keys.lastClosedNotePath)
+            } else {
+                defaults.removeObject(forKey: Keys.lastClosedNotePath)
             }
         }
     }

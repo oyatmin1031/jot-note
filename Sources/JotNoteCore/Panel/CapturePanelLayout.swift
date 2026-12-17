@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// Pure geometry helper for sizing, centering, and clamping the Capture Panel across displays.
+/// Pure geometry helper for sizing, centering, and clamping a window across displays.
 public enum CapturePanelLayout {
     public static let defaultSize = CGSize(width: 560, height: 420)
     public static let minimumSize = CGSize(width: 360, height: 260)

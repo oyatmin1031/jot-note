@@ -5,8 +5,6 @@ import JotNoteCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let preferences: PreferencesStore
     private let folderManager: NoteFolderManager
-    private let activeNoteController: NoteController
-    private let panelController: CapturePanelController
     private let noteWindowManager: NoteWindowManager
     private let hotkeyManager: GlobalHotkeyManager
     private let launchAtLoginService: LaunchAtLoginService
@@ -19,33 +17,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     override init() {
         let preferences = UserDefaultsPreferencesStore()
         let folderManager = NoteFolderManager(preferences: preferences)
-        let activeNoteController = NoteController(
-            preferences: preferences,
-            folderManager: folderManager
-        )
-        let panelController = CapturePanelController(
-            preferences: preferences,
-            activeNoteController: activeNoteController
-        )
         let noteWindowManager = NoteWindowManager(preferences: preferences, folderManager: folderManager)
         let launchAtLoginService = SystemLaunchAtLoginService()
-        let hotkeyManager = GlobalHotkeyManager { [weak panelController] in
+        let hotkeyManager = GlobalHotkeyManager { [weak noteWindowManager] in
             Task { @MainActor in
-                panelController?.toggle()
+                noteWindowManager?.toggleFromGlobalShortcut()
             }
         }
         let settingsModel = SettingsModel(
             preferences: preferences,
             folderManager: folderManager,
-            activeNoteController: activeNoteController,
             hotkeyManager: hotkeyManager,
             launchAtLoginService: launchAtLoginService
         )
 
         self.preferences = preferences
         self.folderManager = folderManager
-        self.activeNoteController = activeNoteController
-        self.panelController = panelController
         self.noteWindowManager = noteWindowManager
         self.launchAtLoginService = launchAtLoginService
         self.hotkeyManager = hotkeyManager
@@ -55,10 +42,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        try? activeNoteController.restore()
+        _ = try? folderManager.ensureNoteFolderExists()
         NSApp.mainMenu = EditorMainMenu.make()
-        wirePanelCallbacks()
-        wireNoteWindowCallbacks()
+        wireCallbacks()
         setupStatusItem()
         noteWindowManager.restoreWindows()
         hotkeyManager.register(preferences.globalShortcut)
@@ -67,57 +53,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         noteWindowManager.flushForTermination()
-        panelController.flushBeforeTermination()
         hotkeyManager.unregister()
     }
 
-    private func wirePanelCallbacks() {
-        panelController.onOpenNoteFolderRequested = { [weak self] in
-            self?.openNoteFolder()
-        }
-        panelController.onOpenSettingsRequested = { [weak self] in
-            self?.openSettings()
-        }
+    private func wireCallbacks() {
         settingsModel.onThemeChanged = { [weak self] theme in
-            self?.panelController.applyTheme(theme)
             self?.noteWindowManager.applyTheme(theme)
         }
         settingsModel.onEditorFontsChanged = { [weak self] fonts in
-            self?.panelController.applyEditorFonts(fonts)
             self?.noteWindowManager.applyEditorFonts(fonts)
         }
         settingsModel.onInactiveWindowOpacityChanged = { [weak self] opacity in
-            self?.panelController.applyInactiveOpacity(opacity)
             self?.noteWindowManager.applyInactiveOpacity(opacity)
         }
         settingsModel.onNoteFolderWillChange = { [weak self] in
             self?.noteWindowManager.closeAll()
         }
-        panelController.focusRemainingWindow = { [weak self] in
-            // Only while Jot Note is in front: otherwise hiding must not pull focus from the app the user is in.
-            NSApp.isActive && self?.noteWindowManager.focusMostRecentWindow() != nil
-        }
-        panelController.onEditorFontSizeChanged = { [weak self] size in
-            self?.noteWindowManager.applyEditorFontSize(size)
-        }
-        panelController.onNewNoteWindowRequested = { [weak self] in
-            self?.noteWindowManager.newNoteWindow()
-        }
-        panelController.onOpenNoteRequested = { [weak self] in
-            self?.noteWindowManager.presentOpenPanel()
-        }
-    }
-
-    private func wireNoteWindowCallbacks() {
-        noteWindowManager.activeNoteURLProvider = { [weak self] in
-            self?.activeNoteController.noteURL
-        }
-        noteWindowManager.onFocusCapturePanel = { [weak self] in
-            self?.panelController.show()
-        }
-        noteWindowManager.onZoomIn = { [weak self] in self?.panelController.zoomIn() }
-        noteWindowManager.onZoomOut = { [weak self] in self?.panelController.zoomOut() }
-        noteWindowManager.onResetZoom = { [weak self] in self?.panelController.resetZoom() }
         noteWindowManager.onOpenNoteFolderRequested = { [weak self] in self?.openNoteFolder() }
         noteWindowManager.onOpenSettingsRequested = { [weak self] in self?.openSettings() }
     }
@@ -132,14 +83,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let menuController = StatusMenuController(
             settingsModel: settingsModel,
-            onOpenCapturePanel: { [weak self] in
-                self?.panelController.toggle()
+            onShowNotes: { [weak self] in
+                self?.noteWindowManager.toggleFromGlobalShortcut()
             },
             onNewNote: { [weak self] in
-                self?.panelController.startNewNote()
-                self?.panelController.show()
-            },
-            onNewNoteWindow: { [weak self] in
                 self?.noteWindowManager.newNoteWindow()
             },
             onOpenNote: { [weak self] in

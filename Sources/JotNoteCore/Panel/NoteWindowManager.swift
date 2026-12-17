@@ -1,6 +1,32 @@
 import AppKit
 import UniformTypeIdentifiers
 
+/// Brings Jot Note forward or hides it, so the global shortcut can be tested without a running app.
+@MainActor
+public protocol AppActivating: AnyObject {
+    /// True while Jot Note is the frontmost app.
+    var isActive: Bool { get }
+    /// Brings every Jot Note window forward. (`NSApp.activate` would raise only the key and main windows.)
+    func activateAllWindows()
+    /// Hides Jot Note, which returns focus to the app used before it.
+    func hide()
+}
+
+@MainActor
+public final class SystemAppActivation: AppActivating {
+    public init() {}
+
+    public var isActive: Bool { NSApp.isActive }
+
+    public func activateAllWindows() {
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
+    }
+
+    public func hide() {
+        NSApp.hide(nil)
+    }
+}
+
 /// Creates, opens, restores and closes Note Windows, keeps one window per Note,
 /// persists their records, and fans app-wide editor settings out to all of them.
 @MainActor
@@ -13,14 +39,8 @@ public final class NoteWindowManager {
 
     public private(set) var windows: [NoteWindowController] = []
 
-    /// The Capture Panel's current Note file, so opening it focuses the panel instead of a second window.
-    public var activeNoteURLProvider: () -> URL? = { nil }
-    public var onFocusCapturePanel: (() -> Void)?
     /// Window list or titles changed (menu bar menu refresh).
     public var onWindowsChanged: (() -> Void)?
-    public var onZoomIn: (() -> Void)?
-    public var onZoomOut: (() -> Void)?
-    public var onResetZoom: (() -> Void)?
     public var onOpenNoteFolderRequested: (() -> Void)?
     public var onOpenSettingsRequested: (() -> Void)?
 
@@ -30,6 +50,7 @@ public final class NoteWindowManager {
     private let filePicker: FilePicker
     private let presentMessage: MessagePresenter
     private let screenFrameProvider: () -> CGRect
+    private let appActivation: AppActivating
     private var isPersistenceSuspended = false
     /// Note Windows in the order they last became key, most recent last.
     private var recentlyFocused: [NoteWindowController] = []
@@ -40,7 +61,8 @@ public final class NoteWindowManager {
         makeNoteController: NoteControllerFactory? = nil,
         filePicker: FilePicker? = nil,
         presentMessage: MessagePresenter? = nil,
-        screenFrameProvider: (() -> CGRect)? = nil
+        screenFrameProvider: (() -> CGRect)? = nil,
+        appActivation: AppActivating? = nil
     ) {
         self.preferences = preferences
         self.folderManager = folderManager
@@ -52,6 +74,34 @@ public final class NoteWindowManager {
         self.screenFrameProvider = screenFrameProvider ?? {
             NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
         }
+        self.appActivation = appActivation ?? SystemAppActivation()
+    }
+
+    // MARK: Global shortcut
+
+    /// Hides Jot Note when one of its Note Windows is in front. Otherwise brings every Note Window forward and focuses
+    /// the one used last; with none open, reopens the Note closed last, or an empty Note if that file is gone.
+    public func toggleFromGlobalShortcut() {
+        if appActivation.isActive, windows.contains(where: { $0.window.isKeyWindow }) {
+            appActivation.hide()
+            return
+        }
+        guard !windows.isEmpty else {
+            reopenLastClosedNote()
+            return
+        }
+        appActivation.activateAllWindows()
+        let mostRecent = recentlyFocused.last ?? windows.last
+        mostRecent?.show()
+    }
+
+    private func reopenLastClosedNote() {
+        if let path = preferences.lastClosedNotePath,
+           FileManager.default.fileExists(atPath: path),
+           openNote(at: URL(fileURLWithPath: path)) != nil {
+            return
+        }
+        newNoteWindow()
     }
 
     // MARK: Creating and opening
@@ -71,14 +121,10 @@ public final class NoteWindowManager {
         openNote(at: url, reusing: requester)
     }
 
-    /// Opens `url` in a Note Window, focusing the existing window (or the Capture Panel) if it is already open.
+    /// Opens `url` in a Note Window, focusing the existing window if it is already open.
     @discardableResult
     public func openNote(at url: URL, reusing requester: NoteWindowController? = nil) -> NoteWindowController? {
         let target = url.standardizedFileURL
-        if let activeURL = activeNoteURLProvider(), sameFile(activeURL, target) {
-            onFocusCapturePanel?()
-            return nil
-        }
         if let existing = window(showing: target) {
             existing.show()
             return existing
@@ -136,14 +182,35 @@ public final class NoteWindowManager {
                 discard(controller)
             }
         }
+        adoptCapturePanelNote()
     }
 
-    /// Focuses the visible Note Window used most recently, if any, and returns it.
-    @discardableResult
-    public func focusMostRecentWindow() -> NoteWindowController? {
-        let mostRecent = recentlyFocused.last { $0.window.isVisible } ?? windows.last { $0.window.isVisible }
-        mostRecent?.show()
-        return mostRecent
+    /// Reopens the Note the removed Capture Panel was editing (ADR 0006) in a Note Window where the panel was,
+    /// once, then forgets the panel's state.
+    private func adoptCapturePanelNote() {
+        guard let path = preferences.activeNotePath else { return }
+        defer {
+            preferences.activeNotePath = nil
+            preferences.capturePanelFrame = nil
+        }
+        let url = URL(fileURLWithPath: path).standardizedFileURL
+        guard FileManager.default.fileExists(atPath: url.path), window(showing: url) == nil else { return }
+        let screen = screenFrameProvider()
+        let frame = preferences.capturePanelFrame.map {
+            CapturePanelLayout.resolveFrame(savedFrame: $0, activeScreenFrame: screen, visibleScreenFrames: [screen])
+        } ?? nextWindowFrame()
+        let controller = makeWindow(
+            frame: frame,
+            isPinned: preferences.isPinned,
+            isTranslucentWhenInactive: preferences.isCapturePanelTranslucentWhenInactive,
+            locationStore: ObservableNoteLocationStore()
+        )
+        do {
+            try controller.noteController.open(url: url, isTitleExplicit: preferences.isActiveNoteTitleExplicit)
+            controller.window.orderFront(nil)
+        } catch {
+            discard(controller)
+        }
     }
 
     /// Flushes every Note Window and keeps their records for restore (app termination).
@@ -163,6 +230,8 @@ public final class NoteWindowManager {
         }
         windows.removeAll()
         recentlyFocused.removeAll()
+        // Its Note is in the old Note Folder.
+        preferences.lastClosedNotePath = nil
         persistRecords()
         onWindowsChanged?()
     }
@@ -177,8 +246,23 @@ public final class NoteWindowManager {
         windows.forEach { $0.applyEditorFonts(fonts) }
     }
 
-    public func applyEditorFontSize(_ size: CGFloat) {
-        windows.forEach { $0.applyEditorFontSize(size) }
+    public func zoomIn() {
+        setEditorFontSize(preferences.editorFontSize + PreferencesDefaults.editorFontZoomStep)
+    }
+
+    public func zoomOut() {
+        setEditorFontSize(preferences.editorFontSize - PreferencesDefaults.editorFontZoomStep)
+    }
+
+    public func resetZoom() {
+        setEditorFontSize(PreferencesDefaults.editorFontSize)
+    }
+
+    /// Sets the editor font size of every Note Window, within the allowed range (persisted).
+    public func setEditorFontSize(_ size: CGFloat) {
+        let clamped = max(PreferencesDefaults.minEditorFontSize, min(PreferencesDefaults.maxEditorFontSize, size))
+        preferences.editorFontSize = clamped
+        windows.forEach { $0.applyEditorFontSize(clamped) }
     }
 
     public func applyInactiveOpacity(_ opacity: CGFloat) {
@@ -213,9 +297,9 @@ public final class NoteWindowManager {
         }
         controller.onNewNoteWindowRequested = { [weak self] in self?.newNoteWindow() }
         controller.onOpenNoteRequested = { [weak self] requester in self?.presentOpenPanel(requester: requester) }
-        controller.onZoomIn = { [weak self] in self?.onZoomIn?() }
-        controller.onZoomOut = { [weak self] in self?.onZoomOut?() }
-        controller.onResetZoom = { [weak self] in self?.onResetZoom?() }
+        controller.onZoomIn = { [weak self] in self?.zoomIn() }
+        controller.onZoomOut = { [weak self] in self?.zoomOut() }
+        controller.onResetZoom = { [weak self] in self?.resetZoom() }
         controller.onOpenNoteFolderRequested = { [weak self] in self?.onOpenNoteFolderRequested?() }
         controller.onOpenSettingsRequested = { [weak self] in self?.onOpenSettingsRequested?() }
         windows.append(controller)
@@ -225,6 +309,9 @@ public final class NoteWindowManager {
     }
 
     private func handleClosed(_ controller: NoteWindowController) {
+        if let noteURL = controller.noteController.noteURL {
+            preferences.lastClosedNotePath = noteURL.path
+        }
         windows.removeAll { $0 === controller }
         recentlyFocused.removeAll { $0 === controller }
         persistRecords()

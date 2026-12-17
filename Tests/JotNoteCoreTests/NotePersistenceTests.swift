@@ -5,13 +5,6 @@ import Testing
 @Suite("Note Persistence & Active Note Lifecycle")
 @MainActor
 struct NotePersistenceTests {
-    private final class StubWorkspaceFocusAdapter: WorkspaceFocusAdapter {
-        func frontmostApplicationPID() -> pid_t? { 1234 }
-        func ownProcessIdentifier() -> pid_t { 5678 }
-        func activateOwnApplication() {}
-        func activateApplication(pid: pid_t) {}
-    }
-
     private func makeTempDirectory() throws -> URL {
         let base = FileManager.default.temporaryDirectory
             .appendingPathComponent("jotnote-tests-\(UUID().uuidString)", isDirectory: true)
@@ -289,8 +282,8 @@ struct NotePersistenceTests {
         #expect(preferences.activeNotePath == nil)
     }
 
-    @Test("CapturePanelController wires NoteController into editor typing, header status, hide flush, and New Note")
-    func capturePanelIntegrationWithActiveNoteController() throws {
+    @Test("Note Window wires NoteController into editor typing, header status, flush, and the New Note button")
+    func noteWindowIntegrationWithNoteController() throws {
         let tempRoot = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: tempRoot) }
 
@@ -305,59 +298,48 @@ struct NotePersistenceTests {
         )
         try activeNote.restore()
 
-        let panelController = CapturePanelController(
-            preferences: preferences,
-            workspaceFocus: StubWorkspaceFocusAdapter(),
-            screenProvider: {
-                (CGRect(x: 0, y: 0, width: 1440, height: 900), [CGRect(x: 0, y: 0, width: 1440, height: 900)])
-            },
-            activeNoteController: activeNote
-        )
+        let windowController = makeNoteWindowController(preferences: preferences, noteController: activeNote)
+        defer { windowController.tearDownForTest() }
 
-        #expect(panelController.headerView.displayedTitle == "Untitled")
-        #expect(panelController.headerView.statusLabel.stringValue == "")
+        #expect(windowController.headerView.displayedTitle == "Untitled")
+        #expect(windowController.headerView.statusLabel.stringValue == "")
 
-        panelController.show()
-        panelController.editorView.string = "# Meeting Notes"
-        panelController.editorView.didChangeText()
+        windowController.editorView.string = "# Meeting Notes"
+        windowController.editorView.didChangeText()
 
-        #expect(panelController.headerView.statusLabel.stringValue == "Saving…")
+        #expect(windowController.headerView.statusLabel.stringValue == "Saving…")
         #expect(scheduler.hasPendingAction)
 
         scheduler.firePending()
         #expect(activeNote.noteURL != nil)
-        #expect(panelController.headerView.statusLabel.stringValue == "Saved")
-        #expect(panelController.headerView.displayedTitle == "Meeting Notes")
+        #expect(windowController.headerView.statusLabel.stringValue == "Saved")
+        #expect(windowController.headerView.displayedTitle == "Meeting Notes")
 
-        // Edit again and hide panel -> flushes immediately and keeps text loaded on reopen.
-        panelController.editorView.string = "# Meeting Notes\n- action item"
-        panelController.editorView.didChangeText()
-        #expect(panelController.headerView.statusLabel.stringValue == "Saving…")
+        // Edit again and flush -> writes immediately and keeps text loaded.
+        windowController.editorView.string = "# Meeting Notes\n- action item"
+        windowController.editorView.didChangeText()
+        #expect(windowController.headerView.statusLabel.stringValue == "Saving…")
 
-        panelController.hide(restorePreviousApp: false)
+        windowController.flush()
         let savedURL = try #require(activeNote.noteURL)
         #expect(savedURL.lastPathComponent == "Meeting Notes.md")
-        #expect(panelController.headerView.statusLabel.stringValue == "Saved")
+        #expect(windowController.headerView.statusLabel.stringValue == "Saved")
         #expect(try String(contentsOf: savedURL, encoding: .utf8) == "# Meeting Notes\n- action item")
+        #expect(windowController.editorView.string == "# Meeting Notes\n- action item")
 
-        panelController.show()
-        #expect(panelController.editorView.string == "# Meeting Notes\n- action item")
-
-        // Header New Note button switches to a fresh empty Note and resets header.
-        let newNoteButton = panelController.headerView.newNoteButton
+        // Header New Note button asks for a new Note Window and leaves this Note as it is.
+        var newWindowRequests = 0
+        windowController.onNewNoteWindowRequested = { newWindowRequests += 1 }
+        let newNoteButton = windowController.headerView.newNoteButton
         _ = newNoteButton.sendAction(newNoteButton.action, to: newNoteButton.target)
-        #expect(panelController.editorView.string == "")
-        #expect(panelController.headerView.displayedTitle == "Untitled")
-        #expect(panelController.headerView.statusLabel.stringValue == "")
-        #expect(activeNote.noteURL == nil)
+        #expect(newWindowRequests == 1)
+        #expect(windowController.editorView.string == "# Meeting Notes\n- action item")
+        #expect(activeNote.noteURL == savedURL)
         #expect(try String(contentsOf: savedURL, encoding: .utf8) == "# Meeting Notes\n- action item")
-        panelController.hide(restorePreviousApp: false)
-        panelController.panel.delegate = nil
-        panelController.panel.close()
     }
 
-    @Test("CapturePanelController populates editorView and headerView when restoring an Active Note")
-    func capturePanelRestoresExistingActiveNote() throws {
+    @Test("Note Window populates editorView and headerView when restoring a Note")
+    func noteWindowRestoresExistingNote() throws {
         let tempRoot = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: tempRoot) }
 
@@ -377,19 +359,11 @@ struct NotePersistenceTests {
             autosaveScheduler: ManualDebounceScheduler()
         )
         try restoredActiveNote.restore()
-        let restoredPanelController = CapturePanelController(
-            preferences: preferences,
-            workspaceFocus: StubWorkspaceFocusAdapter(),
-            screenProvider: {
-                (CGRect(x: 0, y: 0, width: 1440, height: 900), [CGRect(x: 0, y: 0, width: 1440, height: 900)])
-            },
-            activeNoteController: restoredActiveNote
-        )
-        #expect(restoredPanelController.editorView.string == "# Meeting Notes\n- action item")
-        #expect(restoredPanelController.headerView.displayedTitle == "Restored")
-        #expect(restoredPanelController.headerView.statusLabel.stringValue == "Saved")
-        restoredPanelController.panel.delegate = nil
-        restoredPanelController.panel.close()
+        let restoredWindowController = makeNoteWindowController(preferences: preferences, noteController: restoredActiveNote)
+        defer { restoredWindowController.tearDownForTest() }
+        #expect(restoredWindowController.editorView.string == "# Meeting Notes\n- action item")
+        #expect(restoredWindowController.headerView.displayedTitle == "Restored")
+        #expect(restoredWindowController.headerView.statusLabel.stringValue == "Saved")
     }
 
     @Test("DispatchDebounceScheduler coalesces rapid schedules and supports cancellation")

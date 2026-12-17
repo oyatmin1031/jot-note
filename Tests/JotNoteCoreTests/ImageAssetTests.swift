@@ -450,33 +450,22 @@ struct ImageAssetTests {
         #expect(storage.attribute(.jotImage, at: 0, effectiveRange: nil) != nil)
     }
 
-    @Test("Slice 8: CapturePanelController wires AssetManager and ImageLivePreviewExtension end-to-end and real mouseDown on image reveals raw Markdown")
-    func capturePanelWiringAndMouseClickReveal() throws {
-        final class StubFocusAdapter: WorkspaceFocusAdapter {
-            func frontmostApplicationPID() -> pid_t? { nil }
-            func ownProcessIdentifier() -> pid_t { ProcessInfo.processInfo.processIdentifier }
-            func activateOwnApplication() {}
-            func activateApplication(pid: pid_t) {}
-        }
-
+    @Test("Slice 8: Note Window wires AssetManager and ImageLivePreviewExtension end-to-end and real mouseDown on image reveals raw Markdown")
+    func noteWindowWiringAndMouseClickReveal() throws {
         let noteFolder = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: noteFolder) }
 
         let preferences = InMemoryPreferencesStore(noteFolderPath: noteFolder.path)
         let folderManager = NoteFolderManager(preferences: preferences)
         let activeController = NoteController(preferences: preferences, folderManager: folderManager)
-        let panelController = CapturePanelController(
-            preferences: preferences,
-            workspaceFocus: StubFocusAdapter(),
-            screenProvider: { (CGRect(x: 0, y: 0, width: 1440, height: 900), [CGRect(x: 0, y: 0, width: 1440, height: 900)]) },
-            activeNoteController: activeController
-        )
+        let windowController = makeNoteWindowController(preferences: preferences, noteController: activeController)
+        defer { windowController.tearDownForTest() }
 
-        let editor = panelController.editorView
+        let editor = windowController.editorView
         #expect(editor.assetManager != nil)
         #expect(editor.imageLivePreviewExtension != nil)
 
-        // Paste an image via CapturePanelController's editor -> creates Asset + triggers NoteController autosave flush on hide
+        // Paste an image via the Note Window's editor -> creates Asset; flushing the window saves the Note
         let pasteboard = NSPasteboard.withUniqueName()
         pasteboard.clearContents()
         pasteboard.writeObjects([try makeSolidImage(width: 200, height: 100, color: .systemPurple)])
@@ -485,7 +474,7 @@ struct ImageAssetTests {
         #expect(editor.string == "![](assets/image.png)")
         #expect(FileManager.default.fileExists(atPath: noteFolder.appendingPathComponent("assets/image.png").path))
 
-        activeController.handlePanelWillHide()
+        windowController.flush()
         let savedNoteURL = try #require(activeController.noteURL)
         #expect(try String(contentsOf: savedNoteURL, encoding: .utf8) == "![](assets/image.png)")
 
@@ -495,8 +484,8 @@ struct ImageAssetTests {
         let ns = updatedMarkdown as NSString
         editor.setSelectedRange(NSRange(location: ns.range(of: "Second line").location, length: 0))
 
-        // Lay out in panel and simulate a real mouseDown click inside the rendered image area
-        panelController.panel.layoutIfNeeded()
+        // Lay out in the window and simulate a real mouseDown click inside the rendered image area
+        windowController.window.layoutIfNeeded()
         if let layoutManager = editor.layoutManager, let textContainer = editor.textContainer {
             layoutManager.ensureLayout(for: textContainer)
         }
@@ -510,7 +499,7 @@ struct ImageAssetTests {
             location: pointInWindow,
             modifierFlags: [],
             timestamp: 0,
-            windowNumber: panelController.panel.windowNumber,
+            windowNumber: windowController.window.windowNumber,
             context: nil,
             eventNumber: 1,
             clickCount: 1,

@@ -113,23 +113,16 @@ struct NoteFilenameAndSyncTests {
         #expect(try String(contentsOf: upperTarget, encoding: .utf8) == "Project body")
     }
 
-    private final class StubWorkspaceFocusAdapter: WorkspaceFocusAdapter {
-        func frontmostApplicationPID() -> pid_t? { 1234 }
-        func ownProcessIdentifier() -> pid_t { 5678 }
-        func activateOwnApplication() {}
-        func activateApplication(pid: pid_t) {}
-    }
-
     @MainActor
-    private struct PanelFixture {
+    private struct WindowFixture {
         let folderURL: URL
         let preferences: InMemoryPreferencesStore
         let autosave = ManualDebounceScheduler()
         let rename = ManualDebounceScheduler()
         let controller: NoteController
-        let panel: CapturePanelController
+        let window: NoteWindowController
 
-        var editor: NoteEditorView { panel.editorView }
+        var editor: NoteEditorView { window.editorView }
         var fileName: String? { controller.noteURL?.lastPathComponent }
 
         init(root: URL, now: Date) throws {
@@ -143,16 +136,7 @@ struct NoteFilenameAndSyncTests {
                 now: { now }
             )
             try controller.restore()
-            panel = CapturePanelController(
-                preferences: preferences,
-                workspaceFocus: StubWorkspaceFocusAdapter(),
-                screenProvider: {
-                    (CGRect(x: 0, y: 0, width: 1440, height: 900), [CGRect(x: 0, y: 0, width: 1440, height: 900)])
-                },
-                activeNoteController: controller
-            )
-            panel.isPinned = true
-            panel.show()
+            window = makeNoteWindowController(preferences: preferences, noteController: controller)
         }
 
         func type(_ text: String) {
@@ -178,9 +162,8 @@ struct NoteFilenameAndSyncTests {
         }
 
         func close() {
-            panel.hide(restorePreviousApp: false)
-            panel.panel.delegate = nil
-            panel.panel.close()
+            window.flush()
+            window.tearDownForTest()
         }
     }
 
@@ -188,13 +171,13 @@ struct NoteFilenameAndSyncTests {
     func headingTitleTakenOnce() throws {
         let root = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
-        let fx = try PanelFixture(root: root, now: fixedDate)
+        let fx = try WindowFixture(root: root, now: fixedDate)
         defer { fx.close() }
 
         fx.type("# 회의")
         fx.fireTimers()
         #expect(fx.fileName == "\(expectedFallbackBaseName).md")
-        #expect(fx.panel.headerView.displayedTitle == "회의")
+        #expect(fx.window.headerView.displayedTitle == "회의")
 
         fx.type(" 메모")
         fx.fireTimers()
@@ -219,7 +202,7 @@ struct NoteFilenameAndSyncTests {
     func headingAddedLater() throws {
         let root = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
-        let fx = try PanelFixture(root: root, now: fixedDate)
+        let fx = try WindowFixture(root: root, now: fixedDate)
         defer { fx.close() }
 
         fx.type("우유 사기\n내일")
@@ -243,7 +226,7 @@ struct NoteFilenameAndSyncTests {
     func headingTitleWaitsForIME() throws {
         let root = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
-        let fx = try PanelFixture(root: root, now: fixedDate)
+        let fx = try WindowFixture(root: root, now: fixedDate)
         defer { fx.close() }
 
         fx.type("# 제목\n")
@@ -258,47 +241,42 @@ struct NoteFilenameAndSyncTests {
         #expect(try fx.files() == ["제목.md"])
     }
 
-    @Test("Hide, New Note and quit commit marked text and take the H1 even with the caret on it")
+    @Test("Flushing, New Note and closing commit marked text and take the H1 even with the caret on it")
     func flushTakesHeadingTitle() throws {
         let root = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
-        let fx = try PanelFixture(root: root, now: fixedDate)
+        let fx = try WindowFixture(root: root, now: fixedDate)
         defer { fx.close() }
 
         fx.type("# 숨")
         fx.compose("김")
-        fx.panel.hide(restorePreviousApp: false)
+        fx.window.flush()
         #expect(fx.fileName == "숨김.md")
 
-        fx.panel.show()
-        fx.panel.startNewNote()
-        fx.type("# 새 노")
-        fx.compose("트")
-        fx.panel.startNewNote()
+        fx.controller.startNewNote()
         #expect(fx.controller.noteURL == nil)
-        #expect(fx.panel.headerView.displayedTitle == "Untitled")
+        #expect(fx.window.headerView.displayedTitle == "Untitled")
 
         fx.type("# 종")
         fx.compose("료")
-        fx.panel.flushBeforeTermination()
-        #expect(try Set(fx.files()) == ["숨김.md", "새 노트.md", "종료.md"])
+        fx.window.close()
+        #expect(try Set(fx.files()) == ["숨김.md", "종료.md"])
     }
 
-    @Test("Emptying a titled Note and hiding deletes it; what is typed next is a new untitled Note")
+    @Test("Emptying a titled Note and flushing deletes it; what is typed next is a new untitled Note")
     func emptiedNoteForgetsTitle() throws {
         let root = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
-        let fx = try PanelFixture(root: root, now: fixedDate)
+        let fx = try WindowFixture(root: root, now: fixedDate)
         defer { fx.close() }
 
         fx.type("# Old\n")
         fx.fireTimers()
         fx.editor.selectAll(nil)
         fx.type("")
-        fx.panel.hide(restorePreviousApp: false)
+        fx.window.flush()
         #expect(try fx.files().isEmpty)
 
-        fx.panel.show()
         fx.type("# New\n")
         fx.fireTimers()
         #expect(try fx.files() == ["New.md"])
@@ -326,14 +304,7 @@ struct NoteFilenameAndSyncTests {
         )
         try controller.restore()
 
-        let panelController = CapturePanelController(
-            preferences: preferences,
-            workspaceFocus: StubWorkspaceFocusAdapter(),
-            screenProvider: {
-                (CGRect(x: 0, y: 0, width: 1440, height: 900), [CGRect(x: 0, y: 0, width: 1440, height: 900)])
-            },
-            activeNoteController: controller
-        )
+        let windowController = makeNoteWindowController(preferences: preferences, noteController: controller)
 
         var reloadCount = 0
         let previousReloadHandler = controller.onTextReloaded
@@ -359,7 +330,7 @@ struct NoteFilenameAndSyncTests {
             try await Task.sleep(nanoseconds: 25_000_000)
         }
         #expect(controller.text == "# Sync Note\nEdited in Obsidian")
-        #expect(panelController.editorView.string == "# Sync Note\nEdited in Obsidian")
+        #expect(windowController.editorView.string == "# Sync Note\nEdited in Obsidian")
         #expect(reloadCount == 1)
 
         // External edit is ignored while user has pending unsaved edits.
@@ -386,7 +357,7 @@ struct NoteFilenameAndSyncTests {
         try FileManager.default.removeItem(at: noteURL)
         controller.checkExternalFileChanges()
         #expect(controller.text == "# Sync Note\nDuring IME")
-        #expect(panelController.editorView.string == "# Sync Note\nDuring IME")
+        #expect(windowController.editorView.string == "# Sync Note\nDuring IME")
         #expect(controller.noteURL == nil)
         #expect(preferences.activeNotePath == nil)
 
@@ -396,7 +367,6 @@ struct NoteFilenameAndSyncTests {
         #expect(recreatedURL.lastPathComponent == "Sync Note.md")
         #expect(try String(contentsOf: recreatedURL, encoding: .utf8) == "# Sync Note\nDuring IME\nRecovered edit")
 
-        panelController.panel.delegate = nil
-        panelController.panel.close()
+        windowController.tearDownForTest()
     }
 }

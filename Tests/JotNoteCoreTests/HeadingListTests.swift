@@ -19,8 +19,8 @@ struct HeadingListTests {
     ## Setup
     """
 
-    private func makePanel(text: String) -> CapturePanel {
-        let panel = CapturePanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300))
+    private func makePanel(text: String) -> NoteWindow {
+        let panel = NoteWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300))
         panel.editorView.string = text
         panel.editorView.setSelectedRange(NSRange(location: 0, length: 0))
         panel.makeFirstResponder(panel.editorView)
@@ -132,17 +132,4 @@ struct HeadingListTests {
         }
     }
 
-    @Test("Opening the list keeps an unpinned Capture Panel visible")
-    func unpinnedPanelStays() {
-        let controller = CapturePanelController(preferences: InMemoryPreferencesStore())
-        controller.show()
-        controller.panel.toggleHeadingList(nil)
-        #expect(controller.isVisible)
-        #expect(controller.panel.headingList != nil)
-        #expect(controller.panel.childWindows?.isEmpty ?? true)
-        controller.hide(restorePreviousApp: false)
-        controller.show()
-        #expect(controller.panel.headingList == nil)
-        controller.hide(restorePreviousApp: false)
-    }
 }

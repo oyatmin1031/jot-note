@@ -1,7 +1,7 @@
 import AppKit
 
 /// Searchable list of a Note's headings, laid over the top right of the editor.
-/// It is a view inside the window, not a popover: a popover takes key focus, which hides an unpinned Capture Panel.
+/// It is a view inside the window, not a popover: a popover is a separate window that takes key focus from the Note Window.
 @MainActor
 final class HeadingListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private static let rowHeight: CGFloat = 26
