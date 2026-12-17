@@ -108,6 +108,9 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
             if storage.attribute(.jotMathExpression, at: charIndex, effectiveRange: nil) != nil {
                 return .whitespace
             }
+            if storage.attribute(.jotFixedTabWidth, at: charIndex, effectiveRange: nil) != nil {
+                return .whitespace
+            }
             if let imageMeta = storage.attribute(.jotImage, at: charIndex, effectiveRange: nil) as? JotImageMetadata,
                imageMeta.image != nil {
                 return .whitespace
@@ -141,6 +144,9 @@ public final class LivePreviewLayoutManager: NSLayoutManager, NSLayoutManagerDel
                     )
                 }
                 return .zero
+            }
+            if let width = storage.attribute(.jotFixedTabWidth, at: charIndex, effectiveRange: nil) as? CGFloat {
+                return NSRect(x: 0, y: 0, width: width, height: proposedRect.height)
             }
             if let imageMeta = storage.attribute(.jotImage, at: charIndex, effectiveRange: nil) as? JotImageMetadata,
                imageMeta.image != nil,

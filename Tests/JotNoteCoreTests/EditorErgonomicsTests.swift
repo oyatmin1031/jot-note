@@ -27,6 +27,8 @@ struct EditorErgonomicsTests {
         editor.insertNewline(nil)
         #expect(editor.string == "  1. step one\n  2. ")
         editor.insertNewline(nil)
+        #expect(editor.string == "  1. step one\n2. ")
+        editor.insertNewline(nil)
         #expect(editor.string == "  1. step one\n")
 
         // Checked checkbox continues as unchecked `- [ ] `
@@ -44,6 +46,30 @@ struct EditorErgonomicsTests {
         #expect(editor.string == "> quote\n> ")
         editor.insertNewline(nil)
         #expect(editor.string == "> quote\n")
+    }
+
+    @Test("Enter on an empty nested item moves it up one level, then leaves the list at the top level")
+    func enterOutdentsEmptyNestedItem() {
+        let editor = NoteEditorView(frame: NSRect(x: 0, y: 0, width: 520, height: 360))
+        editor.string = "- page\n  - frame\n    - "
+        editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+
+        editor.insertNewline(nil)
+        #expect(editor.string == "- page\n  - frame\n  - ")
+        #expect(editor.selectedRange() == NSRange(location: 21, length: 0))
+
+        editor.insertNewline(nil)
+        #expect(editor.string == "- page\n  - frame\n- ")
+        #expect(editor.selectedRange() == NSRange(location: 19, length: 0))
+
+        editor.insertNewline(nil)
+        #expect(editor.string == "- page\n  - frame\n")
+
+        editor.string = "- page\n\t- [ ] "
+        editor.setSelectedRange(NSRange(location: 14, length: 0))
+        editor.insertNewline(nil)
+        #expect(editor.string == "- page\n- [ ] ")
+        #expect(editor.selectedRange() == NSRange(location: 13, length: 0))
     }
 
     @Test("Tab and Shift+Tab indent and outdent list and checkbox lines by 2 spaces")
@@ -69,6 +95,19 @@ struct EditorErgonomicsTests {
         // Shift+Tab again outdents line 2 to 0 spaces while leaving line 1 at 0 spaces
         editor.insertBacktab(nil)
         #expect(editor.string == "- item\n- [ ] task")
+    }
+
+    @Test("Tab indents with a tab in a Note whose lists already use tabs, as Obsidian writes them")
+    func tabFollowsTabIndentedNote() {
+        let editor = NoteEditorView(frame: NSRect(x: 0, y: 0, width: 520, height: 360))
+        editor.string = "- page\n\t- frame\n- table"
+        editor.setSelectedRange(NSRange(location: 22, length: 0))
+        editor.insertTab(nil)
+        #expect(editor.string == "- page\n\t- frame\n\t- table")
+        #expect(editor.selectedRange() == NSRange(location: 23, length: 0))
+
+        editor.insertBacktab(nil)
+        #expect(editor.string == "- page\n\t- frame\n- table")
     }
 
     @Test("Ergonomics do not intercept Enter or Tab while IME marked text is active")

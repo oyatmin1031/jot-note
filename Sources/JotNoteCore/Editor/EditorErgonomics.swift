@@ -35,6 +35,15 @@ public enum EditorErgonomics {
             guard caretInLine >= NSMaxRange(item.markerRange) else { return nil }
             let content = nsLine.substring(with: item.contentRange).trimmingCharacters(in: .whitespaces)
             if content.isEmpty {
+                // A nested empty item moves up one level, as Shift+Tab does; a top-level one leaves the list.
+                let removedCount = removableIndentCount(in: lineString)
+                if removedCount > 0 {
+                    return EditAction(
+                        replaceRange: NSRange(location: lineStart, length: removedCount),
+                        replacement: "",
+                        newSelection: NSRange(location: contentsEnd - removedCount, length: 0)
+                    )
+                }
                 return EditAction(
                     replaceRange: lineRange,
                     replacement: "",
@@ -103,6 +112,8 @@ public enum EditorErgonomics {
         let lastLineEnd = NSMaxRange(targetLines[targetLines.count - 1])
         let blockRange = NSRange(location: firstLineStart, length: lastLineEnd - firstLineStart)
 
+        let unit = indentUnit(in: nsText)
+        let unitLength = (unit as NSString).length
         var rebuilt = ""
         var selStart = selectedRange.location
         var selEnd = NSMaxRange(selectedRange)
@@ -119,12 +130,12 @@ public enum EditorErgonomics {
             }
 
             if indent {
-                rebuilt += "  " + lineStr
+                rebuilt += unit + lineStr
                 if selStart >= lineRange.location {
-                    selStart += 2
+                    selStart += unitLength
                 }
                 if selEnd >= lineRange.location {
-                    selEnd += 2
+                    selEnd += unitLength
                 }
             } else {
                 let removedCount = removableIndentCount(in: lineStr)
@@ -145,6 +156,15 @@ public enum EditorErgonomics {
 
         let newSelection = NSRange(location: selStart, length: max(0, selEnd - selStart))
         return EditAction(replaceRange: blockRange, replacement: rebuilt, newSelection: newSelection)
+    }
+
+    /// Indents with a tab when the Note already indents a list item with one (Obsidian's default), else with two spaces,
+    /// so one Note never mixes the two: Obsidian counts `"  \t"` as one tab stop, not a deeper level.
+    private static func indentUnit(in nsText: NSString) -> String {
+        let usesTabs = MarkdownNoteParser.parse(nsText as String).listItems.contains { item in
+            item.markerRange.location > item.lineRange.location && nsText.character(at: item.lineRange.location) == 0x09
+        }
+        return usesTabs ? "\t" : "  "
     }
 
     private static func intersectingLineRanges(in nsText: NSString, selectedRange: NSRange) -> [NSRange] {

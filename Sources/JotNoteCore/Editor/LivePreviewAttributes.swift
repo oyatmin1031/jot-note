@@ -11,6 +11,8 @@ public extension NSAttributedString.Key {
     static let jotCodeBlock = NSAttributedString.Key("jotnote.codeBlock")
     static let jotInlineCode = NSAttributedString.Key("jotnote.inlineCode")
     static let jotIndentGuides = NSAttributedString.Key("jotnote.indentGuides")
+    /// Width (`CGFloat`) a tab character takes instead of advancing to the next tab stop, used in list indentation.
+    static let jotFixedTabWidth = NSAttributedString.Key("jotnote.fixedTabWidth")
     static let jotCodeBackground = NSAttributedString.Key("jotnote.codeBackground")
     static let jotImage = NSAttributedString.Key("jotnote.image")
     static let jotMathExpression = NSAttributedString.Key("jotnote.mathExpression")

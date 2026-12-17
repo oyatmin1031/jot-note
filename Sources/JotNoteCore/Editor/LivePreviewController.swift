@@ -259,7 +259,10 @@ public final class LivePreviewStyler {
         let style = NSMutableParagraphStyle()
         style.firstLineHeadIndent = baseIndent
         // Indent comes from the paragraph style; collapse the raw leading whitespace so it doesn't add on top.
-        Self.hideSyntax(in: NSRange(location: item.lineRange.location, length: item.markerRange.location - item.lineRange.location), of: textStorage)
+        let leading = NSRange(location: item.lineRange.location, length: item.markerRange.location - item.lineRange.location)
+        Self.hideSyntax(in: leading, of: textStorage)
+        Self.fixTabWidths(in: leading, width: 0, of: textStorage)
+        Self.fixTabWidths(in: item.markerRange, width: Self.spaceWidth(at: item.markerRange.location, in: textStorage), of: textStorage)
         switch item.kind {
         case .unordered: style.headIndent = baseIndent + Self.bulletContentOffset
         case .checkbox: style.headIndent = baseIndent + Self.checkboxContentOffset
@@ -305,8 +308,9 @@ public final class LivePreviewStyler {
         if separatorStart < NSMaxRange(item.markerRange), separatorStart < textStorage.length {
             let font = (textStorage.attribute(.font, at: separatorStart, effectiveRange: nil) as? NSFont)
                 ?? EditorFonts.body(size: PreferencesDefaults.editorFontSize)
+            // A tab separator is drawn as one space (see `fixTabWidths`).
             let separator = (textStorage.string as NSString).substring(with: NSRange(location: separatorStart, length: 1))
-            separatorWidth = (separator as NSString).size(withAttributes: [.font: font]).width
+            separatorWidth = ((separator == "\t" ? " " : separator) as NSString).size(withAttributes: [.font: font]).width
         }
         textStorage.addAttribute(.kern, value: max(0, contentOffset - separatorWidth), range: lastMarkerChar)
     }
@@ -426,9 +430,12 @@ public final class LivePreviewStyler {
     private func alignActiveListItem(_ item: ParsedMarkdownNote.ListItem, to textStorage: NSTextStorage) {
         let baseIndent = Self.listIndent(columns: item.indentColumns)
         let leading = NSRange(location: item.lineRange.location, length: item.markerRange.location - item.lineRange.location)
-        var leadingWidth: CGFloat = 0
-        if leading.length > 0 {
-            leadingWidth = textStorage.attributedSubstring(from: leading).size().width
+        // A tab is drawn as wide as the two spaces it counts for, so the raw line lines up with its rendered form.
+        let spaceWidth = Self.spaceWidth(at: item.lineRange.location, in: textStorage)
+        Self.fixTabWidths(in: leading, width: spaceWidth * 2, of: textStorage)
+        Self.fixTabWidths(in: item.markerRange, width: spaceWidth, of: textStorage)
+        let leadingWidth = (textStorage.string as NSString).substring(with: leading).reduce(CGFloat(0)) { width, character in
+            width + (character == "\t" ? spaceWidth * 2 : spaceWidth)
         }
         let markerTarget: CGFloat
         switch item.kind {
@@ -439,6 +446,20 @@ public final class LivePreviewStyler {
         style.firstLineHeadIndent = max(0, markerTarget - leadingWidth)
         style.headIndent = baseIndent + Self.bulletContentOffset
         textStorage.addAttribute(.paragraphStyle, value: style, range: item.lineRange)
+    }
+
+    /// Tabs otherwise advance to the next tab stop, which ignores the list indent the paragraph style sets.
+    private static func fixTabWidths(in range: NSRange, width: CGFloat, of textStorage: NSTextStorage) {
+        let nsText = textStorage.string as NSString
+        for index in range.location..<NSMaxRange(range) where nsText.character(at: index) == 0x09 {
+            textStorage.addAttribute(.jotFixedTabWidth, value: width, range: NSRange(location: index, length: 1))
+        }
+    }
+
+    private static func spaceWidth(at index: Int, in textStorage: NSTextStorage) -> CGFloat {
+        let font = (textStorage.attribute(.font, at: index, effectiveRange: nil) as? NSFont)
+            ?? EditorFonts.body(size: PreferencesDefaults.editorFontSize)
+        return (" " as NSString).size(withAttributes: [.font: font]).width
     }
 
     /// Horizontal center of a drawn bullet / checkbox, measured from the list item's indent.
