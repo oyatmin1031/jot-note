@@ -1,6 +1,6 @@
 # Single Capture Panel plus Note Windows for multi-window editing
 
-Jot Note keeps exactly one Capture Panel (global shortcut, hides on focus loss, holds the Active Note) and adds a separate window kind, the Note Window, for keeping additional Notes on screen. A Note Window is an ordinary window that the shortcut only brings forward along with the Capture Panel and that never auto-hides; it is created empty from the menu bar menu or `Cmd+Shift+N`, by opening a `.md` file (`Cmd+O`, no in-app browser), or by detaching the Active Note from the Capture Panel. This reverses v1's "no multi-window editing" scope while keeping the quick-capture identity: one shortcut, one panel, and a Note open in at most one window at a time.
+Jot Note keeps exactly one Capture Panel (global shortcut, hides on focus loss, holds the Active Note) and adds a separate window kind, the Note Window, for keeping additional Notes on screen. A Note Window is an ordinary window that the shortcut only brings forward along with the Capture Panel and that never auto-hides; it is created empty from the menu bar menu, the Capture Panel's header button or `Cmd+Shift+N`, or by opening a `.md` file (`Cmd+O`, no in-app browser). This reverses v1's "no multi-window editing" scope while keeping the quick-capture identity: one shortcut, one panel, and a Note open in at most one window at a time.
 
 ## Considered Options
 
@@ -10,6 +10,7 @@ Jot Note keeps exactly one Capture Panel (global shortcut, hides on focus loss, 
 
 ## Consequences
 
+- The Active Note cannot be moved straight into a Note Window. An earlier "Move to Note Window" command did that, but it was easily mistaken for opening a new one and was removed; `Cmd+N` and then `Cmd+O` does the same.
 - "Active Note" still means only the Capture Panel's Note; Note Windows hold Notes that are not Active Notes.
 - Opening a Note that is already open focuses its existing window instead of editing it twice, so autosaves never race.
 - Note Windows are restored (frame + file) on relaunch, closed after flushing when the Note Folder changes, and leave no file behind if never written to.

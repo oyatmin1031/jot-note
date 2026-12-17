@@ -8,7 +8,6 @@ public class NoteEditorPanel: NSPanel {
     public var onNewNoteShortcut: (() -> Void)?
     public var onNewNoteWindowShortcut: (() -> Void)?
     public var onOpenNoteShortcut: (() -> Void)?
-    public var onDetachShortcut: (() -> Void)?
     public var onCloseShortcut: (() -> Void)?
     public var onTogglePinShortcut: (() -> Void)?
     public var onZoomInShortcut: (() -> Void)?
@@ -129,10 +128,6 @@ public class NoteEditorPanel: NSPanel {
             return true
         }
         if flags == [.command], chars == "o" || keyCode == kVK_ANSI_O, let handler = onOpenNoteShortcut {
-            handler()
-            return true
-        }
-        if flags == [.command, .shift], chars == "d" || keyCode == kVK_ANSI_D, let handler = onDetachShortcut {
             handler()
             return true
         }

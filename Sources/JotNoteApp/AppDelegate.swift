@@ -106,11 +106,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panelController.onOpenNoteRequested = { [weak self] in
             self?.noteWindowManager.presentOpenPanel()
         }
-        panelController.onDetachRequested = { [weak self] in
-            guard let self else { return }
-            self.panelController.editorView.commitMarkedTextIfNeeded()
-            self.noteWindowManager.detach(activeNoteController: self.activeNoteController)
-        }
     }
 
     private func wireNoteWindowCallbacks() {

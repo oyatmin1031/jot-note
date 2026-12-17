@@ -1,6 +1,6 @@
 # Take a Note Title from the opening H1 once
 
-Supersedes the derived titles of ADR 0004. A new Note is saved as `Untitled YYYY-MM-DD HH-mm-ss`. If its first meaningful line (after frontmatter, code fences, blank and image-only lines) is an H1, that H1 becomes the Note Title once: when the caret leaves the line, or when the Note is flushed (hide, close, detach, New Note, quit). The title is then explicit, and only the header field changes it. The header previews the H1 while it is being written.
+Supersedes the derived titles of ADR 0004. A new Note is saved as `Untitled YYYY-MM-DD HH-mm-ss`. If its first meaningful line (after frontmatter, code fences, blank and image-only lines) is an H1, that H1 becomes the Note Title once: when the caret leaves the line, or when the Note is flushed (hide, close, New Note, quit). The title is then explicit, and only the header field changes it. The header previews the H1 while it is being written.
 
 The Note Folder can be an Obsidian vault, where a filename that follows the first line breaks links from other notes.
 

@@ -45,7 +45,7 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
 
     public var onNewNote: (() -> Void)?
     public var onTogglePin: (() -> Void)?
-    public var onDetach: (() -> Void)?
+    public var onNewNoteWindow: (() -> Void)?
     var onToggleHeadingList: (() -> Void)?
     public var onToggleTranslucency: (() -> Void)?
     /// Called with the typed title when the user commits a change (`Enter` or focus loss); empty means the opening H1.
@@ -57,12 +57,12 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
     public let statusLabel: NSTextField
     public var headingsButton: NSButton { headingsHeaderButton }
     public var newNoteButton: NSButton { newNoteHeaderButton }
-    public var detachButton: NSButton { detachHeaderButton }
+    public var newNoteWindowButton: NSButton { newNoteWindowHeaderButton }
     public var translucencyButton: NSButton { translucencyHeaderButton }
     public var pinButton: NSButton { pinHeaderButton }
     private let headingsHeaderButton = HeaderButton()
     private let newNoteHeaderButton = HeaderButton()
-    private let detachHeaderButton = HeaderButton()
+    private let newNoteWindowHeaderButton = HeaderButton()
     private let translucencyHeaderButton = HeaderButton()
     private let pinHeaderButton = HeaderButton()
     private var isCurrentlyTranslucent = false
@@ -70,8 +70,8 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
     private var latestTitle: (baseName: String, isExplicit: Bool)?
     private var role: NoteHeaderRole = .capturePanel
     private var placeholderText = "Untitled"
-    private var detachWidthConstraint: NSLayoutConstraint?
-    private var detachSpacingConstraint: NSLayoutConstraint?
+    private var newNoteWindowWidthConstraint: NSLayoutConstraint?
+    private var newNoteWindowSpacingConstraint: NSLayoutConstraint?
     private let separatorView: NSBox
     private var currentTheme: AppTheme = .system
     private var isCurrentlyPinned = false
@@ -128,9 +128,9 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
 
     public func configure(role: NoteHeaderRole) {
         self.role = role
-        detachButton.isHidden = role != .capturePanel
-        detachWidthConstraint?.constant = role == .capturePanel ? HeaderButton.size.width : 0
-        detachSpacingConstraint?.constant = role == .capturePanel ? -4 : 0
+        newNoteWindowButton.isHidden = role != .capturePanel
+        newNoteWindowWidthConstraint?.constant = role == .capturePanel ? HeaderButton.size.width : 0
+        newNoteWindowSpacingConstraint?.constant = role == .capturePanel ? -4 : 0
         newNoteButton.toolTip = role == .capturePanel ? "New Note (⌘N)" : "New Note Window (⌘N)"
         setPinned(isCurrentlyPinned)
         setTranslucentWhenInactive(isCurrentlyTranslucent)
@@ -224,7 +224,7 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
     }
 
     private var headerButtons: [HeaderButton] {
-        [headingsHeaderButton, newNoteHeaderButton, detachHeaderButton, translucencyHeaderButton, pinHeaderButton]
+        [headingsHeaderButton, newNoteHeaderButton, newNoteWindowHeaderButton, translucencyHeaderButton, pinHeaderButton]
     }
 
     /// Drops hover highlights when the window hides or loses focus.
@@ -251,8 +251,8 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         onNewNote?()
     }
 
-    @objc private func handleDetach() {
-        onDetach?()
+    @objc private func handleNewNoteWindow() {
+        onNewNoteWindow?()
     }
 
     @objc private func handleTogglePin() {
@@ -300,11 +300,11 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
             action: #selector(handleNewNote)
         )
         configureHeaderButton(
-            detachHeaderButton,
+            newNoteWindowHeaderButton,
             symbolName: "macwindow.badge.plus",
-            accessibilityDescription: "Move to Note Window",
-            toolTip: "Move to Note Window (⇧⌘D)",
-            action: #selector(handleDetach)
+            accessibilityDescription: "New Note Window",
+            toolTip: "New Note Window (⇧⌘N)",
+            action: #selector(handleNewNoteWindow)
         )
         configureHeaderButton(
             translucencyHeaderButton,
@@ -331,7 +331,7 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
         addSubview(statusLabel)
         addSubview(headingsButton)
         addSubview(newNoteButton)
-        addSubview(detachButton)
+        addSubview(newNoteWindowButton)
         addSubview(translucencyButton)
         addSubview(pinButton)
         addSubview(separatorView)
@@ -353,13 +353,13 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
             headingsButton.heightAnchor.constraint(equalToConstant: HeaderButton.size.height),
 
             newNoteButton.centerYAnchor.constraint(equalTo: centerYAnchor),
-            newNoteButton.trailingAnchor.constraint(equalTo: detachButton.leadingAnchor, constant: -4),
+            newNoteButton.trailingAnchor.constraint(equalTo: newNoteWindowButton.leadingAnchor, constant: -4),
             newNoteButton.widthAnchor.constraint(equalToConstant: HeaderButton.size.width),
             newNoteButton.heightAnchor.constraint(equalToConstant: HeaderButton.size.height),
 
-            detachButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            newNoteWindowButton.centerYAnchor.constraint(equalTo: centerYAnchor),
 
-            detachButton.heightAnchor.constraint(equalToConstant: HeaderButton.size.height),
+            newNoteWindowButton.heightAnchor.constraint(equalToConstant: HeaderButton.size.height),
 
             pinButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             pinButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
@@ -372,17 +372,17 @@ public final class CapturePanelHeaderView: NSView, NSTextFieldDelegate {
             separatorView.heightAnchor.constraint(equalToConstant: 1)
         ])
 
-        let detachWidth = detachButton.widthAnchor.constraint(equalToConstant: HeaderButton.size.width)
-        let detachSpacing = detachButton.trailingAnchor.constraint(equalTo: translucencyButton.leadingAnchor, constant: -4)
+        let newNoteWindowWidth = newNoteWindowButton.widthAnchor.constraint(equalToConstant: HeaderButton.size.width)
+        let newNoteWindowSpacing = newNoteWindowButton.trailingAnchor.constraint(equalTo: translucencyButton.leadingAnchor, constant: -4)
         NSLayoutConstraint.activate([
             translucencyButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             translucencyButton.trailingAnchor.constraint(equalTo: pinButton.leadingAnchor, constant: -4),
             translucencyButton.widthAnchor.constraint(equalToConstant: HeaderButton.size.width),
             translucencyButton.heightAnchor.constraint(equalToConstant: HeaderButton.size.height)
         ])
-        NSLayoutConstraint.activate([detachWidth, detachSpacing])
-        detachWidthConstraint = detachWidth
-        detachSpacingConstraint = detachSpacing
+        NSLayoutConstraint.activate([newNoteWindowWidth, newNoteWindowSpacing])
+        newNoteWindowWidthConstraint = newNoteWindowWidth
+        newNoteWindowSpacingConstraint = newNoteWindowSpacing
 
         titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         titleField.setContentHuggingPriority(.defaultLow, for: .horizontal)

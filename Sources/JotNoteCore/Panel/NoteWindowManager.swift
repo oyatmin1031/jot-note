@@ -1,7 +1,7 @@
 import AppKit
 import UniformTypeIdentifiers
 
-/// Creates, opens, detaches, restores and closes Note Windows, keeps one window per Note,
+/// Creates, opens, restores and closes Note Windows, keeps one window per Note,
 /// persists their records, and fans app-wide editor settings out to all of them.
 @MainActor
 public final class NoteWindowManager {
@@ -73,7 +73,7 @@ public final class NoteWindowManager {
 
     /// Opens `url` in a Note Window, focusing the existing window (or the Capture Panel) if it is already open.
     @discardableResult
-    public func openNote(at url: URL, reusing requester: NoteWindowController? = nil, isTitleExplicit: Bool = true) -> NoteWindowController? {
+    public func openNote(at url: URL, reusing requester: NoteWindowController? = nil) -> NoteWindowController? {
         let target = url.standardizedFileURL
         if let activeURL = activeNoteURLProvider(), sameFile(activeURL, target) {
             onFocusCapturePanel?()
@@ -91,7 +91,7 @@ public final class NoteWindowManager {
             controller = makeWindow(frame: nextWindowFrame(), isPinned: false, locationStore: ObservableNoteLocationStore())
         }
         do {
-            try controller.noteController.open(url: target, isTitleExplicit: isTitleExplicit)
+            try controller.noteController.open(url: target)
         } catch {
             if controller !== requester { discard(controller) }
             presentMessage(error.localizedDescription)
@@ -100,20 +100,6 @@ public final class NoteWindowManager {
         persistRecords()
         controller.show()
         return controller
-    }
-
-    /// Moves the Capture Panel's Active Note into a new Note Window (keeping its title mode)
-    /// and leaves the Active Note controller on a fresh empty Note.
-    @discardableResult
-    public func detach(activeNoteController: NoteController) -> NoteWindowController {
-        activeNoteController.flush()
-        guard let url = activeNoteController.noteURL else {
-            activeNoteController.startNewNote()
-            return newNoteWindow()
-        }
-        let explicit = activeNoteController.isTitleExplicit
-        activeNoteController.startNewNote()
-        return openNote(at: url, isTitleExplicit: explicit) ?? newNoteWindow()
     }
 
     public func window(showing url: URL) -> NoteWindowController? {

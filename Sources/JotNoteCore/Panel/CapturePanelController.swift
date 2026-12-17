@@ -58,7 +58,6 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
     public var onOpenSettingsRequested: (() -> Void)?
     public var onNewNoteWindowRequested: (() -> Void)?
     public var onOpenNoteRequested: (() -> Void)?
-    public var onDetachRequested: (() -> Void)?
     public var onEditorFontSizeChanged: ((CGFloat) -> Void)?
     public let binding: NoteEditorBinding
 
@@ -258,11 +257,8 @@ public final class CapturePanelController: NSObject, NSWindowDelegate {
         headerView.onToggleTranslucency = { [weak self] in
             self?.toggleTranslucentWhenInactive()
         }
-        headerView.onDetach = { [weak self] in
-            self?.onDetachRequested?()
-        }
-        panel.onDetachShortcut = { [weak self] in
-            self?.onDetachRequested?()
+        headerView.onNewNoteWindow = { [weak self] in
+            self?.onNewNoteWindowRequested?()
         }
         panel.onNewNoteWindowShortcut = { [weak self] in
             self?.onNewNoteWindowRequested?()

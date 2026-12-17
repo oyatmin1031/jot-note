@@ -313,28 +313,6 @@ struct NoteWindowsTests {
         #expect(relaunched.windows.compactMap(\.noteController.noteURL) == [noteURL, outside])
     }
 
-    @Test("Detach moves the Active Note into a Note Window, fixing its H1 title, and starts a fresh Active Note")
-    func detach() throws {
-        let fx = try makeFixture()
-        defer { try? FileManager.default.removeItem(at: fx.root) }
-        let manager = makeManager(fx)
-        let active = fx.makeController()
-        manager.activeNoteURLProvider = { active.noteURL }
-
-        active.editorTextDidChange("# Growing note\nmore")
-        let window = manager.detach(activeNoteController: active)
-
-        #expect(active.noteURL == nil)
-        #expect(active.text.isEmpty)
-        #expect(fx.preferences.activeNotePath == nil)
-        #expect(window.noteController.noteURL?.lastPathComponent == "Growing note.md")
-        #expect(window.noteController.isTitleExplicit)
-
-        window.noteController.editorTextDidChange("# Renamed heading\nmore")
-        window.noteController.flush()
-        #expect(try fx.files() == ["Growing note.md"])
-    }
-
     @Test("Restore reopens saved windows with frame, pin and title mode, skipping missing and empty records")
     func restore() throws {
         let fx = try makeFixture()
@@ -457,6 +435,29 @@ struct NoteWindowsTests {
 
         second.close()
         #expect(manager.focusMostRecentWindow() == nil)
+    }
+
+    @Test("The Capture Panel opens an empty Note Window and keeps its own Note", arguments: [false, true])
+    func newNoteWindowFromCapturePanel(usesShortcut: Bool) throws {
+        let fx = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fx.root) }
+        let manager = makeManager(fx)
+        let active = fx.makeController()
+        let panelController = CapturePanelController(preferences: fx.preferences, activeNoteController: active)
+        panelController.onNewNoteWindowRequested = { manager.newNoteWindow() }
+        active.editorTextDidChange("# Keep")
+
+        if usesShortcut {
+            panelController.panel.onNewNoteWindowShortcut?()
+        } else {
+            panelController.headerView.newNoteWindowButton.performClick(nil)
+        }
+
+        #expect(manager.windows.count == 1)
+        let window = try #require(manager.windows.first)
+        defer { window.close() }
+        #expect(window.noteController.text.isEmpty)
+        #expect(active.text == "# Keep")
     }
 
     @Test("Closing the Capture Panel's Note saves it and starts a fresh one", arguments: [false, true])
