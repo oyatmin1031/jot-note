@@ -62,6 +62,7 @@ public final class LivePreviewStyler {
             }
         }
         applyIndentGuides(note.listItems, activeRange: activeRange, to: textStorage)
+        alignListContinuationLines(of: note, in: textStorage)
 
         for span in note.inlineSpans where !Self.isRangeActive(span.fullRange, activeRange: caretRange) {
             applyInlineSpan(span, to: textStorage, palette: palette)
@@ -263,11 +264,7 @@ public final class LivePreviewStyler {
         Self.hideSyntax(in: leading, of: textStorage)
         Self.fixTabWidths(in: leading, width: 0, of: textStorage)
         Self.fixTabWidths(in: item.markerRange, width: Self.spaceWidth(at: item.markerRange.location, in: textStorage), of: textStorage)
-        switch item.kind {
-        case .unordered: style.headIndent = baseIndent + Self.bulletContentOffset
-        case .checkbox: style.headIndent = baseIndent + Self.checkboxContentOffset
-        case .ordered: style.headIndent = baseIndent + 18
-        }
+        style.headIndent = baseIndent + Self.contentOffset(of: item, in: textStorage)
 
         textStorage.addAttribute(.paragraphStyle, value: style, range: item.lineRange)
 
@@ -298,6 +295,22 @@ public final class LivePreviewStyler {
     /// Distance from a list item's indent to its content for bullets / checkboxes drawn by `LivePreviewLayoutManager`.
     public static let bulletContentOffset: CGFloat = 18
     public static let checkboxContentOffset: CGFloat = 20
+
+    /// Distance from a list item's indent to its wrapped lines and to the text lines indented under it.
+    private static func contentOffset(of item: ParsedMarkdownNote.ListItem, in textStorage: NSTextStorage) -> CGFloat {
+        switch item.kind {
+        case .unordered:
+            return bulletContentOffset
+        case .checkbox:
+            return checkboxContentOffset
+        case .ordered:
+            // The number is drawn as typed, so a long one pushes its content further right.
+            let font = (textStorage.attribute(.font, at: item.glyphRange.location, effectiveRange: nil) as? NSFont)
+                ?? EditorFonts.body(size: PreferencesDefaults.editorFontSize)
+            let number = (textStorage.string as NSString).substring(with: item.glyphRange) + " "
+            return max(bulletContentOffset, (number as NSString).size(withAttributes: [.font: font]).width)
+        }
+    }
 
     /// The hidden marker collapses to ~0 width, so kern its last glyph to push content clear of the drawn bullet/checkbox.
     private func reserveMarkerSpace(after item: ParsedMarkdownNote.ListItem, contentOffset: CGFloat, in textStorage: NSTextStorage) {
@@ -446,6 +459,63 @@ public final class LivePreviewStyler {
         style.firstLineHeadIndent = max(0, markerTarget - leadingWidth)
         style.headIndent = baseIndent + Self.bulletContentOffset
         textStorage.addAttribute(.paragraphStyle, value: style, range: item.lineRange)
+    }
+
+    /// Indents text lines under a list item by the same columns as list items, so leading whitespace that reaches the
+    /// item's content in the Markdown source also does here. As raw spaces it is far narrower than a list indent.
+    /// The whitespace itself stays visible to the caret; only the line's starting position moves.
+    private func alignListContinuationLines(of note: ParsedMarkdownNote, in textStorage: NSTextStorage) {
+        guard !note.listItems.isEmpty else { return }
+        let nsText = textStorage.string as NSString
+        let items = Dictionary(note.listItems.map { ($0.lineRange.location, $0) }, uniquingKeysWith: { first, _ in first })
+        let styledLines = Set(
+            note.headings.map(\.lineRange.location)
+                + note.blockquotes.map(\.lineRange.location)
+                + note.horizontalRules.map(\.lineRange.location)
+                + note.fencedCodeBlocks.flatMap { [$0.openFenceRange, $0.closeFenceRange].compactMap { $0?.location } }
+        )
+        let codeLines = Set(note.fencedCodeBlocks.flatMap { $0.contentLineRanges.map(\.location) })
+        /// The items the current line can belong to, outermost first.
+        var openItems: [(item: ParsedMarkdownNote.ListItem, contentColumn: Int)] = []
+
+        for line in note.lines where line.length > 0 && !codeLines.contains(line.location) {
+            if let item = items[line.location] {
+                while let last = openItems.last, last.item.indentColumns >= item.indentColumns { openItems.removeLast() }
+                let markerLength: Int
+                if case .ordered = item.kind { markerLength = item.glyphRange.length } else { markerLength = 1 }
+                openItems.append((item, item.indentColumns + markerLength + 1))
+                continue
+            }
+
+            var end = line.location
+            var columns = 0
+            while end < NSMaxRange(line) {
+                let character = nsText.character(at: end)
+                guard character == 0x20 || character == 0x09 else { break }
+                columns += character == 0x09 ? 2 : 1
+                end += 1
+            }
+            guard columns > 0 else {
+                openItems.removeAll()
+                continue
+            }
+            guard !openItems.isEmpty, !styledLines.contains(line.location) else { continue }
+
+            let target: CGFloat
+            if let owner = openItems.last(where: { $0.contentColumn <= columns }) {
+                target = Self.listIndent(columns: owner.item.indentColumns + columns - owner.contentColumn)
+                    + Self.contentOffset(of: owner.item, in: textStorage)
+            } else {
+                target = Self.listIndent(columns: columns)
+            }
+            let leading = NSRange(location: line.location, length: end - line.location)
+            let spaceWidth = Self.spaceWidth(at: line.location, in: textStorage)
+            Self.fixTabWidths(in: leading, width: spaceWidth * 2, of: textStorage)
+            let style = NSMutableParagraphStyle()
+            style.firstLineHeadIndent = max(0, target - spaceWidth * CGFloat(columns))
+            style.headIndent = target
+            textStorage.addAttribute(.paragraphStyle, value: style, range: line)
+        }
     }
 
     /// Tabs otherwise advance to the next tab stop, which ignores the list indent the paragraph style sets.
