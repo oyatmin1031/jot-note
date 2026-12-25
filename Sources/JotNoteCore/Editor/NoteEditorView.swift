@@ -205,6 +205,15 @@ open class NoteEditorView: NSTextView {
         }
 
         super.insertText(string, replacementRange: replacementRange)
+
+        if plainText == " " || plainText == "\t",
+           !hasMarkedText(),
+           selectedRange().length == 0,
+           let action = EditorErgonomics.snapNewListItemAction(in: self.string, caret: selectedRange().location) {
+            // Its own undo step, so one Undo brings back the spaces as typed.
+            breakUndoCoalescing()
+            _ = applyErgonomicsAction(action)
+        }
     }
 
     open override func deleteBackward(_ sender: Any?) {
@@ -298,6 +307,15 @@ open class NoteEditorView: NSTextView {
             return true
         }
         return super.validateUserInterfaceItem(item)
+    }
+
+    /// Copies list indentation at the depths the editor shows (see `EditorErgonomics.copiedText`).
+    open override func writeSelection(to pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        let ranges = selectedRanges.map(\.rangeValue)
+        guard type == .string || type.rawValue == "NSStringPboardType", ranges.count == 1, ranges[0].length > 0 else {
+            return super.writeSelection(to: pboard, type: type)
+        }
+        return pboard.setString(EditorErgonomics.copiedText(in: string, range: ranges[0]), forType: type)
     }
 
     open override func paste(_ sender: Any?) {
